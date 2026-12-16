@@ -710,6 +710,9 @@
                     <span>🖨️ Nyomtatás</span>
                 </button>
 
+                <span id="firebase-sync-status" class="text-[11px] font-mono font-bold px-2 py-1 rounded-xl bg-theme-bg text-theme-muted border border-theme-border">💾 Helyi</span>
+                <button type="button" onclick="pullStateFromFirebase(true)" class="px-2.5 py-2 rounded-xl bg-theme-bg hover:bg-theme-cardHover border border-theme-border text-xs font-bold text-theme-text">☁️ Frissít</button>
+                <button type="button" onclick="pushStateToFirebase(true)" class="px-2.5 py-2 rounded-xl bg-theme-bg hover:bg-theme-cardHover border border-theme-border text-xs font-bold text-theme-accent">☁️ Feltölt</button>
                 <button type="button" onclick="exportJSON()" class="px-3 py-2 rounded-xl bg-theme-accent hover:bg-theme-accentHover text-theme-accentText text-xs font-bold flex items-center justify-center gap-1.5 shadow">
                     <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
                     <span>Mentés</span>
@@ -1737,6 +1740,124 @@
         // =========================================================================
         const STORAGE_KEY = 'household_rezsi_pro_v3';
 
+        // =====================================================================
+        // FIREBASE REALTIME DATABASE SZINKRONIZÁLÁS
+        // =====================================================================
+        const FIREBASE_DB_URL = 'https://haztartasi-koltsegvetes-pro-default-rtdb.europe-west1.firebasedatabase.app';
+        const FIREBASE_NODE_PATH = 'household_rezsi_pro_v3';
+
+        let firebaseSyncTimer = null;
+        let isApplyingRemoteState = false;
+
+        function getFirebaseEndpoint() {
+            const base = String(FIREBASE_DB_URL || '').replace(/\/+$/, '');
+            return `${base}/${FIREBASE_NODE_PATH}.json`;
+        }
+
+        function setFirebaseSyncBadge(status, labelText = '') {
+            const badge = document.getElementById('firebase-sync-status');
+            if (!badge) return;
+
+            if (status === 'syncing') {
+                badge.textContent = labelText || '☁️ Mentés...';
+                badge.className = 'text-[11px] font-mono font-bold px-2 py-1 rounded-xl bg-theme-accent/20 text-theme-accent border border-theme-accent/40';
+            } else if (status === 'synced') {
+                badge.textContent = labelText || '☁️ Firebase OK';
+                badge.className = 'text-[11px] font-mono font-bold px-2 py-1 rounded-xl bg-theme-green/20 text-theme-green border border-theme-green/40';
+            } else if (status === 'error') {
+                badge.textContent = labelText || '⚠️ Firebase Hiba';
+                badge.className = 'text-[11px] font-mono font-bold px-2 py-1 rounded-xl bg-theme-red/20 text-theme-red border border-theme-red/40';
+            } else {
+                badge.textContent = labelText || '💾 Helyi';
+                badge.className = 'text-[11px] font-mono font-bold px-2 py-1 rounded-xl bg-theme-bg text-theme-muted border border-theme-border';
+            }
+        }
+
+        async function pushStateToFirebase(manual = false) {
+            try {
+                setFirebaseSyncBadge('syncing', manual ? '☁️ Küldés...' : '☁️ Mentés...');
+                appState.updatedAt = Date.now();
+                appState.updatedBy = currentUserKey || appState.updatedBy || 'Zoli';
+
+                const res = await fetch(getFirebaseEndpoint(), {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(appState)
+                });
+
+                if (!res.ok) {
+                    const errText = await res.text().catch(() => '');
+                    throw new Error(`HTTP ${res.status} ${errText}`);
+                }
+
+                setFirebaseSyncBadge('synced', '☁️ Firebase OK');
+                if (manual) showToast('Adatok elmentve a Firebase-re!', 'success');
+            } catch (err) {
+                console.error('Firebase mentési hiba:', err);
+                setFirebaseSyncBadge('error', '⚠️ Firebase Hiba');
+                if (manual) showToast(`Firebase mentési hiba: ${err.message}`, 'error');
+            }
+        }
+
+        function scheduleFirebasePush() {
+            if (isApplyingRemoteState) return;
+            setFirebaseSyncBadge('syncing', '☁️ Mentés...');
+            clearTimeout(firebaseSyncTimer);
+            firebaseSyncTimer = setTimeout(() => {
+                pushStateToFirebase(false);
+            }, 350);
+        }
+
+        async function pullStateFromFirebase(manual = false) {
+            try {
+                setFirebaseSyncBadge('syncing', '☁️ Betöltés...');
+                const res = await fetch(getFirebaseEndpoint(), { method: 'GET' });
+                if (!res.ok) {
+                    const errText = await res.text().catch(() => '');
+                    throw new Error(`HTTP ${res.status} ${errText}`);
+                }
+
+                const remoteData = await res.json();
+                if (!remoteData || typeof remoteData !== 'object') {
+                    if (Array.isArray(appState.transactions) && appState.transactions.length > 0) {
+                        await pushStateToFirebase(false);
+                    } else {
+                        setFirebaseSyncBadge('synced', '☁️ Firebase Üres');
+                    }
+                    return;
+                }
+
+                const remoteUpdatedAt = Number(remoteData.updatedAt) || 0;
+                const localUpdatedAt = Number(appState.updatedAt) || 0;
+
+                if (manual || remoteUpdatedAt >= localUpdatedAt) {
+                    isApplyingRemoteState = true;
+                    appState = normalizeImportedState(remoteData);
+                    appState.updatedAt = remoteUpdatedAt || Date.now();
+                    try {
+                        localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+                    } catch (e) {}
+                    applySkin(appState.skin);
+                    populateAllSelects();
+                    updateLastBackupLabel();
+                    renderLoginUserCards();
+                    if (currentUserKey) {
+                        renderAll();
+                        if (activeMainTab === 'settings' && isCurrentUserAdmin()) loadAdminSettingsUI();
+                    }
+                    isApplyingRemoteState = false;
+                }
+
+                setFirebaseSyncBadge('synced', '☁️ Firebase OK');
+                if (manual) showToast('Adatok frissítve a Firebase-ről!', 'success');
+            } catch (err) {
+                isApplyingRemoteState = false;
+                console.error('Firebase betöltési hiba:', err);
+                setFirebaseSyncBadge('error', '⚠️ Firebase Hiba');
+                if (manual) showToast(`Firebase betöltési hiba: ${err.message}`, 'error');
+            }
+        }
+
         const MONTH_NAMES = ['Január', 'Február', 'Március', 'Április', 'Május', 'Június', 'Július', 'Augusztus', 'Szeptember', 'Október', 'November', 'December'];
         const MONTH_SHORT = ['Jan', 'Feb', 'Már', 'Ápr', 'Máj', 'Jún', 'Júl', 'Aug', 'Sze', 'Okt', 'Nov', 'Dec'];
 
@@ -2012,6 +2133,7 @@
             populateAllSelects();
             updateLastBackupLabel();
             renderLoginUserCards();
+            pullStateFromFirebase(false);
         });
 
         function loadState() {
@@ -2028,7 +2150,9 @@
 
         function saveState() {
             try {
+                appState.updatedAt = Date.now();
                 localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+                scheduleFirebasePush();
             } catch (e) {
                 showToast('Hiba a helyi mentésnél.', 'error');
             }
@@ -3934,57 +4058,62 @@
                 return `
                     <div data-group="${escapeHtml(grpName)}" onclick="filterByGroupChip(this.dataset.group)"
                         class="cursor-pointer bg-theme-bg border border-theme-border hover:border-theme-accent/50 rounded-xl p-3 space-y-1.5 transition">
-                        <div class="flex items-center justify-between text-xs">
-                            <span class="font-bold text-theme-text truncate">🏷️ ${escapeHtml(grpName)}</span>
-                            <span class="font-mono text-[11px] text-theme-accent font-bold">${pct.toFixed(0)}%</span>
+                        <div class="flex items-center justify-between gap-1">
+                            <span class="text-xs font-bold text-theme-text truncate">🏷️ ${escapeHtml(grpName)}</span>
+                            <span class="text-[11px] font-mono text-theme-accent">${pct.toFixed(0)}%</span>
                         </div>
-                        <div class="text-sm font-mono font-extrabold text-theme-text">${formatMoney(val)}</div>
-                        <div class="w-full h-1.5 bg-theme-border rounded-full overflow-hidden">
-                            <div class="bg-theme-accent h-full" style="width:${Math.min(100, pct)}%"></div>
+                        <div class="text-sm font-mono font-bold text-theme-text">${formatMoney(val)}</div>
+                        <div class="w-full h-1.5 bg-theme-card rounded-full overflow-hidden">
+                            <div class="h-full bg-theme-accent" style="width:${Math.min(100, pct).toFixed(1)}%"></div>
                         </div>
                     </div>
                 `;
             }).join('');
         }
 
-        function filterByGroupChip(groupName) {
+        function filterByGroupChip(grpName) {
             const sel = document.getElementById('filter-group');
-            if (sel) sel.value = groupName;
-            renderJournalOnly();
+            if (sel) {
+                sel.value = grpName;
+                renderJournalOnly();
+                document.getElementById('transactions-table-body')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            }
         }
 
-        function renderBudgetBars(catExpenseMap, multiplier = 1) {
-            const container = document.getElementById('category-budget-bars');
-            if (!container) return;
-
-            const budgetedCats = appState.categories.filter(c => c.id !== 'cat_income' && (Number(c.budget) || 0) > 0);
-            if (budgetedCats.length === 0) {
-                container.innerHTML = `<p class="text-xs text-theme-muted text-center py-3">Nincs beállított kategória költségkeret.</p>`;
+        function updateCategoryBudget(catId, newVal) {
+            if (!hasPermission('canEditBudgets')) {
+                showToast('Nincs jogosultságod a költségkeretek módosításához.', 'error');
                 return;
             }
+            const cat = appState.categories.find(c => c.id === catId);
+            if (!cat) return;
+            cat.budget = Math.max(0, parseFloat(newVal) || 0);
+            logAudit('EDIT', 'Költségkeret módosítva', `${cat.name} kerete: ${formatMoney(cat.budget)}`);
+            saveState();
+            renderAll();
+        }
 
-            container.innerHTML = budgetedCats.map(cat => {
-                const spent = Number(catExpenseMap[cat.id] || 0);
-                const limit = (Number(cat.budget) || 0) * Math.max(1, multiplier);
-                const pct = limit > 0 ? (spent / limit) * 100 : 0;
-                const clampedPct = Math.min(100, Math.max(0, pct));
-                const isOver = pct > 100;
-                const isWarn = pct >= 80 && !isOver;
-                const barColor = isOver ? 'var(--color-red)' : isWarn ? 'var(--accent)' : sanitizeColor(cat.color, 'var(--color-green)');
-                const textColor = isOver ? 'text-theme-red' : isWarn ? 'text-theme-accent' : 'text-theme-text';
+        function renderBudgetBars(catExpenseMap, multiplier) {
+            const container = document.getElementById('category-budget-bars');
+            const budgeted = appState.categories.filter(c => c.id !== 'cat_income' && c.budget > 0);
+
+            container.innerHTML = budgeted.map(c => {
+                const spent = catExpenseMap[c.id] || 0;
+                const lim = c.budget * multiplier;
+                const pct = lim > 0 ? (spent / lim) * 100 : 0;
+                const over = spent > lim;
+                const barColor = over ? 'var(--color-red)' : pct > 80 ? 'var(--accent)' : 'var(--color-green)';
 
                 return `
-                    <div class="bg-theme-bg/75 border border-theme-border/80 rounded-xl p-3 space-y-1.5">
-                        <div class="flex items-center justify-between gap-2 text-xs">
-                            <span class="font-bold text-theme-text truncate">${escapeHtml(cat.icon)} ${escapeHtml(cat.name)}</span>
-                            <span class="font-mono text-[11px] font-bold ${textColor} shrink-0">${pct.toFixed(0)}%</span>
+                    <div class="bg-theme-bg/70 border border-theme-border/70 rounded-xl p-3 space-y-1.5">
+                        <div class="flex items-center justify-between text-xs gap-2">
+                            <span class="font-semibold text-theme-text truncate">${escapeHtml(c.icon)} ${escapeHtml(c.name)}</span>
+                            <span class="font-mono text-[11px] whitespace-nowrap ${over ? 'text-theme-red font-bold' : 'text-theme-muted'}">
+                                ${formatMoney(spent)} / ${formatMoney(lim)} (${pct.toFixed(0)}%)
+                            </span>
                         </div>
-                        <div class="w-full h-2 bg-theme-border rounded-full overflow-hidden">
-                            <div class="h-full transition-all duration-300" style="width: ${clampedPct.toFixed(1)}%; background-color: ${barColor};"></div>
-                        </div>
-                        <div class="flex items-center justify-between text-[11px] font-mono text-theme-muted">
-                            <span>Költve: <strong class="${textColor}">${formatMoney(spent)}</strong></span>
-                            <span>Keret: <strong class="text-theme-text">${formatMoney(limit)}</strong></span>
+                        <div class="w-full h-2 bg-theme-card rounded-full overflow-hidden">
+                            <div class="h-full transition-all duration-300" style="width: ${Math.min(100, pct).toFixed(1)}%; background-color: ${barColor};"></div>
                         </div>
                     </div>
                 `;
@@ -3992,111 +4121,98 @@
         }
 
         function renderDonutChartAndList(catExpenseMap, totalExpense) {
-            const chartEl = document.getElementById('donut-chart-container');
-            const listEl = document.getElementById('category-breakdown-list');
+            const donutContainer = document.getElementById('donut-chart-container');
+            const listContainer = document.getElementById('category-breakdown-list');
             document.getElementById('donut-total-label').textContent = formatMoney(totalExpense);
 
-            const entries = Object.entries(catExpenseMap)
-                .filter(([, val]) => val > 0)
-                .map(([catId, val]) => ({ cat: getCategoryById(catId), val }))
-                .sort((a, b) => b.val - a.val);
+            const entries = Object.entries(catExpenseMap).filter(([, val]) => val > 0).sort((a, b) => b[1] - a[1]);
 
             if (entries.length === 0 || totalExpense <= 0) {
-                chartEl.innerHTML = `<div class="w-36 h-36 rounded-full border-8 border-theme-border/40 flex items-center justify-center text-xs text-theme-muted">Nincs adat</div>`;
-                listEl.innerHTML = `<p class="text-xs text-theme-muted text-center py-6">Ebben az időszakban még nincs kiadás.</p>`;
+                donutContainer.innerHTML = `<div class="w-36 h-36 rounded-full border-8 border-theme-border flex items-center justify-center text-xs text-theme-muted">Nincs adat</div>`;
+                listContainer.innerHTML = `<p class="text-xs text-theme-muted text-center py-6">Még nincs rögzített kiadás ebben az időszakban.</p>`;
                 return;
             }
 
-            const radius = 62;
-            const circumference = 2 * Math.PI * radius;
-            let offset = 0;
+            const size = 176, cx = 88, cy = 88, r = 64, strokeWidth = 22;
+            const circumference = 2 * Math.PI * r;
+            let offsetAcc = 0;
 
-            const circles = entries.map(item => {
-                const fraction = item.val / totalExpense;
-                const dash = fraction * circumference;
-                const svgCircle = `<circle cx="80" cy="80" r="${radius}" fill="transparent" stroke="${sanitizeColor(item.cat.color)}" stroke-width="20" stroke-dasharray="${dash.toFixed(2)} ${circumference.toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}"></circle>`;
-                offset += dash;
-                return svgCircle;
+            const circles = entries.map(([catId, val]) => {
+                const cat = getCategoryById(catId);
+                const frac = val / totalExpense;
+                const dash = frac * circumference;
+                const gap = circumference - dash;
+                const segColor = sanitizeColor(cat.color);
+                const circle = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="transparent" stroke="${segColor}" stroke-width="${strokeWidth}" stroke-dasharray="${dash.toFixed(2)} ${gap.toFixed(2)}" stroke-dashoffset="${(-offsetAcc).toFixed(2)}" transform="rotate(-90 ${cx} ${cy})"></circle>`;
+                offsetAcc += dash;
+                return circle;
             }).join('');
 
-            chartEl.innerHTML = `
-                <div class="relative w-44 h-44 flex items-center justify-center">
-                    <svg viewBox="0 0 160 160" class="w-full h-full -rotate-90">${circles}</svg>
-                    <div class="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none">
-                        <span class="text-[10px] text-theme-muted uppercase">Összesen</span>
-                        <span class="text-xs font-mono font-bold text-theme-text">${formatMoney(totalExpense)}</span>
+            donutContainer.innerHTML = `
+                <div class="relative flex items-center justify-center">
+                    <svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
+                        <circle cx="${cx}" cy="${cy}" r="${r}" fill="transparent" stroke="var(--bg-main)" stroke-width="${strokeWidth}"></circle>
+                        ${circles}
+                    </svg>
+                    <div class="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-center px-2">
+                        <span class="text-[10px] uppercase text-theme-muted">Kiadás</span>
+                        <span class="text-xs font-mono font-bold text-theme-text">${Math.round(totalExpense).toLocaleString('hu-HU')}</span>
                     </div>
                 </div>
             `;
 
-            listEl.innerHTML = entries.map(item => {
-                const pct = (item.val / totalExpense) * 100;
+            listContainer.innerHTML = entries.map(([catId, val]) => {
+                const cat = getCategoryById(catId);
+                const pct = ((val / totalExpense) * 100).toFixed(1);
+                const segColor = sanitizeColor(cat.color);
                 return `
-                    <div class="flex items-center justify-between text-xs bg-theme-bg/60 border border-theme-border/60 rounded-xl px-3 py-2">
+                    <div class="flex items-center justify-between gap-2 bg-theme-bg/70 hover:bg-theme-cardHover border border-theme-border/60 rounded-xl px-3 py-2 text-xs">
                         <div class="flex items-center gap-2 min-w-0">
-                            <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color: ${sanitizeColor(item.cat.color)}"></span>
-                            <span>${escapeHtml(item.cat.icon)}</span>
-                            <span class="font-medium text-theme-text truncate">${escapeHtml(item.cat.name)}</span>
+                            <span class="w-3 h-3 rounded-full shrink-0" style="background-color: ${segColor}"></span>
+                            <span class="truncate font-medium text-theme-text">${escapeHtml(cat.icon)} ${escapeHtml(cat.name)}</span>
                         </div>
-                        <div class="font-mono text-right shrink-0 ml-2">
-                            <span class="font-bold text-theme-text">${formatMoney(item.val)}</span>
-                            <span class="text-theme-muted ml-1">(${pct.toFixed(0)}%)</span>
+                        <div class="flex items-center gap-2 font-mono shrink-0">
+                            <span class="text-theme-muted">${pct}%</span>
+                            <span class="font-bold text-theme-text">${formatMoney(val)}</span>
                         </div>
                     </div>
                 `;
             }).join('');
         }
 
-        function renderCashflowSvg(periodTxs) {
+        function renderCashflowSvg(txs) {
             const container = document.getElementById('cashflow-chart-container');
-            if (!periodTxs || periodTxs.length === 0) {
-                container.innerHTML = `<span class="text-xs text-theme-muted">Rögzíts tételeket a napi költési görbéhez!</span>`;
+            if (txs.length === 0) {
+                container.innerHTML = `<p class="text-xs text-theme-muted">Nincs tranzakció a grafikonhoz.</p>`;
                 return;
             }
 
-            const buckets = [];
-            if (selectedMonth === 'ALL') {
-                for (let m = 0; m < 12; m++) {
-                    const prefix = `${selectedYear}-${String(m + 1).padStart(2, '0')}`;
-                    let inc = 0, exp = 0;
-                    periodTxs.forEach(t => { if (t.date.startsWith(prefix)) { if (t.type === 'INCOME') inc += t.amount; else exp += t.amount; } });
-                    buckets.push({ inc, exp });
-                }
-            } else {
-                const daysInMonth = new Date(selectedYear, selectedMonth + 1, 0).getDate();
-                const prefix = `${selectedYear}-${String(selectedMonth + 1).padStart(2, '0')}`;
-                for (let d = 1; d <= daysInMonth; d++) {
-                    const dStr = `${prefix}-${String(d).padStart(2, '0')}`;
-                    let inc = 0, exp = 0;
-                    periodTxs.forEach(t => { if (t.date === dStr) { if (t.type === 'INCOME') inc += t.amount; else exp += t.amount; } });
-                    buckets.push({ inc, exp });
-                }
-            }
+            const dailyMap = {};
+            txs.forEach(t => {
+                if (!dailyMap[t.date]) dailyMap[t.date] = { exp: 0, inc: 0 };
+                if (t.type === 'EXPENSE') dailyMap[t.date].exp += t.amount;
+                else dailyMap[t.date].inc += t.amount;
+            });
 
-            let bal = 0;
-            const series = buckets.map(b => { bal += (b.inc - b.exp); return { ...b, bal }; });
-            const width = 640, height = 160, padX = 20, padY = 20;
-            const maxExp = Math.max(...series.map(s => s.exp), 1);
-            const minBal = Math.min(...series.map(s => s.bal), 0);
-            const maxBal = Math.max(...series.map(s => s.bal), 1);
-            const stepX = (width - padX * 2) / Math.max(1, series.length);
-            const barW = Math.max(4, Math.min(18, stepX * 0.55));
+            const dates = Object.keys(dailyMap).sort();
+            const maxVal = Math.max(...dates.map(d => Math.max(dailyMap[d].exp, dailyMap[d].inc)), 1);
+            const w = 640, h = 165, padL = 12, padR = 12, padT = 14, padB = 24;
+            const plotW = w - padL - padR, plotH = h - padT - padB;
+            const stepX = plotW / Math.max(dates.length, 1);
+            const barW = Math.min(22, Math.max(6, stepX * 0.55));
 
-            const bars = series.map((s, i) => {
-                if (s.exp <= 0) return '';
-                const h = (s.exp / maxExp) * (height - padY * 2);
-                return `<rect x="${(padX + i * stepX + (stepX - barW) / 2).toFixed(1)}" y="${(height - padY - h).toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" rx="2" fill="var(--color-red)" opacity="0.65"></rect>`;
+            const bars = dates.map((d, i) => {
+                const expH = (dailyMap[d].exp / maxVal) * plotH;
+                const x = padL + i * stepX + (stepX - barW) / 2;
+                const y = padT + (plotH - expH);
+                const shortD = d.slice(5);
+                return `
+                    <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(expH, 2).toFixed(1)}" rx="3" fill="var(--accent)" opacity="0.85"></rect>
+                    <text x="${(x + barW / 2).toFixed(1)}" y="${h - 6}" text-anchor="middle" fill="var(--text-muted)" font-size="9" font-family="JetBrains Mono">${escapeHtml(shortD)}</text>
+                `;
             }).join('');
 
-            const pts = series.map((s, i) => `${(padX + i * stepX + stepX / 2).toFixed(1)},${(height - padY - ((s.bal - minBal) / Math.max(1, maxBal - minBal)) * (height - padY * 2)).toFixed(1)}`).join(' ');
-
-            container.innerHTML = `
-                <svg viewBox="0 0 ${width} ${height}" class="w-full h-full overflow-visible">
-                    <line x1="${padX}" y1="${height - padY}" x2="${width - padX}" y2="${height - padY}" stroke="var(--border-color)" stroke-width="1"/>
-                    ${bars}
-                    <polyline fill="none" stroke="var(--color-green)" stroke-width="2.2" points="${pts}" />
-                </svg>
-            `;
+            container.innerHTML = `<svg viewBox="0 0 ${w} ${h}" class="w-full h-full">${bars}</svg>`;
         }
 
         function resetAllFilters() {
@@ -4104,216 +4220,221 @@
             document.getElementById('filter-bill-kind').value = 'ALL';
             document.getElementById('filter-category').value = 'ALL';
             document.getElementById('filter-paid-status').value = 'ALL';
-            document.getElementById('filter-group').value = 'ALL';
+            const grpSel = document.getElementById('filter-group');
+            if (grpSel) grpSel.value = 'ALL';
             renderJournalOnly();
         }
 
         function renderJournalOnly() {
-            const periodTxs = getPeriodTransactions();
-            renderTransactionsTable(periodTxs);
-        }
-
-        function renderTransactionsTable(periodTxs) {
             const tbody = document.getElementById('transactions-table-body');
-            const badge = document.getElementById('journal-count-badge');
+            const search = (document.getElementById('filter-search')?.value || '').trim().toLowerCase();
+            const kindFilter = document.getElementById('filter-bill-kind')?.value || 'ALL';
+            const catFilter = document.getElementById('filter-category')?.value || 'ALL';
+            const paidFilter = document.getElementById('filter-paid-status')?.value || 'ALL';
+            const groupFilter = document.getElementById('filter-group')?.value || 'ALL';
 
-            const search = document.getElementById('filter-search').value.trim().toLowerCase();
-            const kindF = document.getElementById('filter-bill-kind').value;
-            const catF = document.getElementById('filter-category').value;
-            const paidF = document.getElementById('filter-paid-status').value;
-            const groupF = document.getElementById('filter-group').value;
+            const filtered = getPeriodTransactions()
+                .filter(t => {
+                    const isPaid = t.isPaid !== false;
+                    const grp = t.groupLabel || 'Egyéb';
+                    if (kindFilter !== 'ALL' && (t.billKind || 'NORMAL') !== kindFilter) return false;
+                    if (catFilter !== 'ALL' && t.categoryId !== catFilter) return false;
+                    if (paidFilter === 'PAID' && !isPaid) return false;
+                    if (paidFilter === 'UNPAID' && isPaid) return false;
+                    if (groupFilter !== 'ALL' && grp !== groupFilter) return false;
+                    if (search) {
+                        const propName = getPropertyById(t.propertyId).name.toLowerCase();
+                        const hay = `${t.partner || ''} ${t.note || ''} ${grp} ${propName} ${getCategoryById(t.categoryId).name}`.toLowerCase();
+                        if (!hay.includes(search)) return false;
+                    }
+                    return true;
+                })
+                .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
 
-            const filtered = [...periodTxs].reverse().filter(t => {
-                const isPaid = t.isPaid !== false;
-                if (kindF !== 'ALL' && (t.billKind || 'NORMAL') !== kindF) return false;
-                if (catF !== 'ALL' && t.categoryId !== catF) return false;
-                if (paidF === 'PAID' && !isPaid) return false;
-                if (paidF === 'UNPAID' && isPaid) return false;
-                if (groupF !== 'ALL' && (t.groupLabel || '') !== groupF) return false;
-                if (search) {
-                    const hay = `${t.partner || ''} ${t.groupLabel || ''} ${t.note || ''} ${t.amount}`.toLowerCase();
-                    if (!hay.includes(search)) return false;
-                }
-                return true;
-            });
-
-            badge.textContent = `${filtered.length} tétel`;
+            document.getElementById('journal-count-badge').textContent = `${filtered.length} tétel`;
 
             if (filtered.length === 0) {
-                tbody.innerHTML = `<tr><td colspan="8" class="py-8 text-center text-xs text-theme-muted">Nincs a szűrésnek megfelelő tétel.</td></tr>`;
+                tbody.innerHTML = `<tr><td colspan="8" class="py-8 text-center text-xs text-theme-muted">Nincs a szűrésnek megfelelő tétel ebben az időszakban.</td></tr>`;
                 return;
             }
 
             tbody.innerHTML = filtered.map(t => {
-                const cat = getCategoryById(t.categoryId);
-                const prop = getPropertyById(t.propertyId);
-                const isInc = t.type === 'INCOME';
                 const isPaid = t.isPaid !== false;
-                const stripe = sanitizeColor(prop.color || t.colorTag || cat.color);
+                const prop = getPropertyById(t.propertyId);
+                const cat = getCategoryById(t.categoryId);
+                const kindMeta = BILL_KIND_META[t.billKind || 'NORMAL'] || BILL_KIND_META.NORMAL;
+                const isExp = t.type === 'EXPENSE';
+                const stripeColor = sanitizeColor(t.colorTag || prop.color);
+
+                const groupOptionsHtml = appState.customGroups.map(g =>
+                    `<option value="${escapeHtml(g)}" ${(t.groupLabel || 'Egyéb') === g ? 'selected' : ''}>🏷️ ${escapeHtml(g)}</option>`
+                ).join('');
 
                 return `
-                    <tr class="hover:bg-theme-cardHover transition" style="border-left: 4px solid ${stripe};">
+                    <tr style="border-left: 4px solid ${stripeColor};" class="hover:bg-theme-cardHover/80 transition">
                         <td class="py-3 px-3 whitespace-nowrap">
                             <button type="button" onclick="toggleTransactionPaidStatus('${escapeJsSingle(t.id)}')"
-                                class="px-3 py-1.5 rounded-xl font-bold text-xs shadow ${
-                                    isPaid ? 'bg-theme-green text-theme-accentText' : 'bg-theme-red text-white'
+                                class="px-2.5 py-1 rounded-lg text-[11px] font-mono font-bold shadow ${
+                                    isPaid ? 'bg-theme-green/20 text-theme-green border border-theme-green/40' : 'bg-theme-red text-white'
                                 }">
                                 ${isPaid ? '✓ FIZETVE' : '⏳ FIZETETLEN'}
                             </button>
                         </td>
                         <td class="py-3 px-3 font-mono text-xs text-theme-muted whitespace-nowrap">${escapeHtml(t.date)}</td>
                         <td class="py-3 px-3 whitespace-nowrap">
-                            <span class="px-2 py-0.5 rounded text-[11px] font-bold bg-theme-bg border border-theme-border text-theme-accent">
+                            <span class="px-2 py-0.5 rounded-lg text-[11px] font-bold bg-theme-bg border border-theme-border text-theme-accent">
                                 ${escapeHtml(prop.icon)} ${escapeHtml(prop.name)}
                             </span>
                         </td>
                         <td class="py-3 px-3 whitespace-nowrap">
                             <select onchange="quickChangeTransactionGroup('${escapeJsSingle(t.id)}', this.value)"
-                                class="bg-theme-bg border border-theme-border rounded-lg px-2 py-1 text-xs font-semibold text-theme-text focus:outline-none">
-                                ${appState.customGroups.map(g => `<option value="${escapeHtml(g)}" ${(t.groupLabel || 'Egyéb') === g ? 'selected' : ''}>🏷️ ${escapeHtml(g)}</option>`).join('')}
+                                class="bg-theme-bg border border-theme-border rounded-lg px-2 py-1 text-[11px] font-semibold text-theme-text focus:outline-none">
+                                ${groupOptionsHtml}
                             </select>
                         </td>
-                        <td class="py-3 px-3 font-bold text-theme-text whitespace-nowrap">
-                            <div>${escapeHtml(t.partner || '—')}</div>
-                            <div class="text-[11px] font-normal text-theme-muted">${escapeHtml(cat.icon)} ${escapeHtml(cat.name)}</div>
+                        <td class="py-3 px-3">
+                            <div class="flex items-center gap-1.5 flex-wrap">
+                                <span class="text-[10px] font-mono px-1.5 py-0.5 rounded border ${kindMeta.badgeClass}">${kindMeta.icon} ${kindMeta.label}</span>
+                                <span class="font-semibold text-theme-text text-xs sm:text-sm">${escapeHtml(t.partner || cat.name)}</span>
+                            </div>
+                            <div class="text-[11px] text-theme-muted">${escapeHtml(cat.icon)} ${escapeHtml(cat.name)}${t.note ? ' • ' + escapeHtml(t.note) : ''}</div>
                         </td>
-                        <td class="py-3 px-3 text-right font-mono font-bold whitespace-nowrap ${isInc ? 'text-theme-green' : 'text-theme-red'}">
-                            ${isInc ? '+' : '-'}${formatMoney(t.amount)}
+                        <td class="py-3 px-3 text-right font-mono font-bold text-xs sm:text-sm whitespace-nowrap ${isExp ? 'text-theme-red' : 'text-theme-green'}">
+                            ${isExp ? '-' : '+'}${formatMoney(t.amount)}
                         </td>
-                        <td class="py-3 px-3 text-[11px] font-mono text-theme-muted whitespace-nowrap">
-                            <div>Rögzítette: <strong class="text-theme-text">${escapeHtml(t.createdBy || 'Zoli')}</strong></div>
-                            ${isPaid && t.paidBy ? `<div class="text-theme-green">Fizette: <strong>${escapeHtml(t.paidBy)}</strong></div>` : ''}
+                        <td class="py-3 px-3 text-xs font-mono whitespace-nowrap">
+                            <span class="px-2 py-0.5 rounded bg-theme-bg border border-theme-border text-theme-accent">${escapeHtml(t.createdBy || 'Zoli')}</span>
+                            ${isPaid && t.paidBy ? `<div class="text-[10px] text-theme-green mt-0.5">Fizette: ${escapeHtml(t.paidBy)}</div>` : ''}
                         </td>
                         <td class="py-3 px-3 text-right whitespace-nowrap">
-                            <button type="button" onclick="openReminderModal('${escapeJsSingle(t.date)}', '${escapeJsSingle(t.partner)} ellenőrzés', '${escapeJsSingle(t.amount)}', '${escapeJsSingle(t.propertyId)}')" title="Emlékeztető küldése" class="px-2 py-1 rounded-lg text-xs text-purple-300 hover:bg-purple-500/20">🔔</button>
-                            <button type="button" onclick="openQuickEntryModal(null, '${escapeJsSingle(t.id)}')" class="px-2 py-1 rounded-lg text-xs text-theme-muted hover:text-theme-accent">Szerk.</button>
-                            <button type="button" onclick="deleteTransaction('${escapeJsSingle(t.id)}')" class="px-2 py-1 rounded-lg text-xs text-theme-muted hover:text-theme-red">Törlés</button>
+                            <button type="button" onclick="openQuickEntryModal(null, '${escapeJsSingle(t.id)}')" class="px-2 py-1 rounded-lg bg-theme-bg hover:bg-theme-border text-xs text-theme-text mr-1">Szerk.</button>
+                            <button type="button" onclick="deleteTransaction('${escapeJsSingle(t.id)}')" class="px-2 py-1 rounded-lg bg-theme-red/10 hover:bg-theme-red text-theme-red hover:text-white text-xs">✕</button>
                         </td>
                     </tr>
                 `;
             }).join('');
         }
 
+        // =========================================================================
+        // NAPTÁR NÉZET (TRANZAKCIÓK + EMLÉKEZTETŐK EGY HELYEN)
+        // =========================================================================
         function renderCalendarView() {
             const monthIdx = selectedMonth === 'ALL' ? nowObj.getMonth() : selectedMonth;
-            const monthPrefix = `${selectedYear}-${String(monthIdx + 1).padStart(2, '0')}`;
-            const propTitle = selectedPropertyId === 'ALL' ? 'Összes ingatlan' : getPropertyById(selectedPropertyId).name;
-            const allMonthNote = selectedMonth === 'ALL' ? ' (Aktuális hónap nézet – Teljes év szűrő mellett)' : '';
-            document.getElementById('calendar-heading').textContent = `${propTitle} • ${selectedYear}. ${MONTH_NAMES[monthIdx]}${allMonthNote} – Naptár & Feladatok`;
+            const propLabel = selectedPropertyId === 'ALL' ? 'Összes ingatlan' : getPropertyById(selectedPropertyId).name;
+            document.getElementById('calendar-heading').textContent = `${propLabel} • ${selectedYear}. ${MONTH_NAMES[monthIdx]} Naptár`;
 
-            if (!selectedCalendarDay || !selectedCalendarDay.startsWith(monthPrefix)) {
-                selectedCalendarDay = `${monthPrefix}-01`;
-            }
-
-            const firstDayOfMonth = new Date(selectedYear, monthIdx, 1);
-            const startWeekday = (firstDayOfMonth.getDay() + 6) % 7;
+            const firstDay = new Date(selectedYear, monthIdx, 1);
+            const startOffset = (firstDay.getDay() + 6) % 7;
             const daysInMonth = new Date(selectedYear, monthIdx + 1, 0).getDate();
 
-            const monthTxs = appState.transactions.filter(t =>
-                t.date && t.date.startsWith(monthPrefix) &&
-                (selectedPropertyId === 'ALL' || t.propertyId === selectedPropertyId)
-            );
-            const monthRems = appState.reminders.filter(r =>
-                r.date && r.date.startsWith(monthPrefix) &&
-                (selectedPropertyId === 'ALL' || r.propertyId === selectedPropertyId)
-            );
+            const txs = getPeriodTransactions();
+            const rems = appState.reminders.filter(r => selectedPropertyId === 'ALL' || r.propertyId === selectedPropertyId);
 
-            const grid = document.getElementById('calendar-grid');
+            const byDay = {};
+            txs.forEach(t => {
+                if (!byDay[t.date]) byDay[t.date] = { txs: [], rems: [] };
+                byDay[t.date].txs.push(t);
+            });
+            rems.forEach(r => {
+                if (!byDay[r.date]) byDay[r.date] = { txs: [], rems: [] };
+                byDay[r.date].rems.push(r);
+            });
+
             let cellsHtml = '';
-            for (let i = 0; i < startWeekday; i++) {
-                cellsHtml += `<div class="min-h-[78px] sm:min-h-[92px] rounded-xl bg-theme-bg/30 border border-theme-border/30"></div>`;
+            for (let i = 0; i < startOffset; i++) {
+                cellsHtml += `<div class="min-h-[76px] rounded-xl bg-theme-bg/30 border border-theme-border/30"></div>`;
             }
 
-            const todayStr = toISODate(new Date());
-            for (let day = 1; day <= daysInMonth; day++) {
-                const dateStr = `${monthPrefix}-${String(day).padStart(2, '0')}`;
-                const dayTxs = monthTxs.filter(t => t.date === dateStr);
-                const dayRems = monthRems.filter(r => r.date === dateStr);
-                const hasUnpaid = dayTxs.some(t => t.type === 'EXPENSE' && t.isPaid === false);
-                const hasOpenRem = dayRems.some(r => !r.isDone);
-                const isSelected = selectedCalendarDay === dateStr;
-                const isToday = todayStr === dateStr;
+            for (let d = 1; d <= daysInMonth; d++) {
+                const iso = `${selectedYear}-${String(monthIdx + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+                const dayData = byDay[iso] || { txs: [], rems: [] };
+                const isSelected = selectedCalendarDay === iso;
+                const hasUnpaid = dayData.txs.some(x => x.type === 'EXPENSE' && x.isPaid === false);
+                const hasPendingRem = dayData.rems.some(r => !r.isDone);
+                const dayExp = dayData.txs.filter(x => x.type === 'EXPENSE').reduce((s, x) => s + x.amount, 0);
+
+                const dotsHtml = dayData.txs.slice(0, 4).map(x => {
+                    const col = sanitizeColor(x.colorTag || getPropertyById(x.propertyId).color);
+                    return `<span class="w-2 h-2 rounded-full inline-block" style="background-color:${col}"></span>`;
+                }).join('');
 
                 cellsHtml += `
-                    <button type="button" onclick="selectCalendarDay('${escapeJsSingle(dateStr)}')"
-                        class="min-h-[78px] sm:min-h-[92px] p-1.5 rounded-xl border text-left flex flex-col justify-between ${
-                            isSelected ? 'bg-theme-accent/15 border-theme-accent shadow' : isToday ? 'bg-theme-bg border-theme-green' : 'bg-theme-bg/80 border-theme-border'
+                    <button type="button" onclick="selectCalendarDay('${iso}')"
+                        class="min-h-[76px] rounded-xl p-1.5 border text-left flex flex-col justify-between transition ${
+                            isSelected ? 'bg-theme-accent/20 border-theme-accent ring-2 ring-theme-accent/50'
+                                : hasPendingRem ? 'bg-purple-500/10 border-purple-500/40 hover:border-purple-400'
+                                : hasUnpaid ? 'bg-theme-red/10 border-theme-red/40 hover:border-theme-red'
+                                : 'bg-theme-bg border-theme-border hover:border-theme-accent/50'
                         }">
                         <div class="flex items-center justify-between w-full">
-                            <span class="text-xs font-mono font-bold ${isToday ? 'text-theme-green' : 'text-theme-text'}">${day}</span>
-                            <div class="flex items-center gap-1">
-                                ${hasOpenRem ? `<span class="text-[10px]" title="Elvégzendő emlékeztető">📌</span>` : ''}
-                                ${hasUnpaid ? `<span class="w-2 h-2 rounded-full bg-theme-red animate-pulse" title="Fizetetlen tétel!"></span>` : ''}
+                            <span class="font-mono text-xs font-bold ${isSelected ? 'text-theme-accent' : 'text-theme-text'}">${d}</span>
+                            <div class="flex items-center gap-0.5">
+                                ${hasPendingRem ? `<span class="text-[10px]">🔔</span>` : ''}
+                                ${hasUnpaid ? `<span class="text-[10px] font-mono text-theme-red font-bold">!</span>` : ''}
                             </div>
                         </div>
-                        <div class="space-y-0.5 w-full overflow-hidden">
-                            ${dayRems.slice(0, 1).map(r => `
-                                <div class="pl-1 text-[9px] font-mono truncate rounded bg-purple-500/20 text-purple-200">
-                                    📌 ${escapeHtml(r.title)}
-                                </div>
-                            `).join('')}
-                            ${dayTxs.slice(0, 2).map(t => {
-                                const prop = getPropertyById(t.propertyId);
-                                return `
-                                    <div style="border-left: 3px solid ${sanitizeColor(prop.color)};" class="pl-1 text-[9px] font-mono truncate ${t.isPaid === false ? 'text-theme-red font-bold' : 'text-theme-green'}">
-                                        ${escapeHtml(t.partner)}
-                                    </div>
-                                `;
-                            }).join('')}
+                        <div class="flex items-center gap-1 flex-wrap my-0.5">${dotsHtml}</div>
+                        <div class="font-mono text-[10px] text-theme-muted truncate w-full">
+                            ${dayExp > 0 ? '-' + Math.round(dayExp).toLocaleString('hu-HU') : (dayData.rems.length > 0 ? `${dayData.rems.length} emlékeztető` : '')}
                         </div>
                     </button>
                 `;
             }
-            grid.innerHTML = cellsHtml;
 
-            document.getElementById('selected-day-title').textContent = selectedCalendarDay;
-            const selTxs = appState.transactions.filter(t => t.date === selectedCalendarDay && (selectedPropertyId === 'ALL' || t.propertyId === selectedPropertyId));
-            const selRems = appState.reminders.filter(r => r.date === selectedCalendarDay && (selectedPropertyId === 'ALL' || r.propertyId === selectedPropertyId));
-            const dayItemsEl = document.getElementById('selected-day-items');
-
-            if (selTxs.length === 0 && selRems.length === 0) {
-                dayItemsEl.innerHTML = `<p class="text-xs text-theme-muted text-center py-6">Ezen a napon nincs tétel vagy feladat.</p>`;
-            } else {
-                const remHtml = selRems.map(r => {
-                    const prop = getPropertyById(r.propertyId);
-                    return `
-                        <div class="bg-purple-500/10 border border-purple-500/40 rounded-xl p-3 flex items-center justify-between gap-2">
-                            <div class="min-w-0">
-                                <div class="text-[10px] font-mono text-purple-300">📌 FELADAT (${escapeHtml(r.sender)} ➔ ${escapeHtml(r.recipient)}) • ${escapeHtml(prop.name)}</div>
-                                <div class="text-xs font-bold text-theme-text truncate ${r.isDone ? 'line-through opacity-60' : ''}">${escapeHtml(r.title)}</div>
-                                ${r.amount > 0 ? `<div class="text-xs font-mono text-theme-accent">${formatMoney(r.amount)}</div>` : ''}
-                            </div>
-                            <button type="button" onclick="toggleReminderDone('${escapeJsSingle(r.id)}')" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold ${r.isDone ? 'bg-theme-green text-theme-accentText' : 'bg-theme-accent text-theme-accentText'}">
-                                ${r.isDone ? '✓ Kész' : 'Elvégez'}
-                            </button>
-                        </div>
-                    `;
-                }).join('');
-
-                const txHtml = selTxs.map(t => {
-                    const isPaid = t.isPaid !== false;
-                    const prop = getPropertyById(t.propertyId);
-                    return `
-                        <div style="border-left: 4px solid ${sanitizeColor(prop.color)};" class="bg-theme-bg border border-theme-border rounded-xl p-3 flex items-center justify-between gap-2">
-                            <div class="min-w-0">
-                                <div class="text-[10px] font-mono text-theme-accent font-bold">${escapeHtml(prop.icon)} ${escapeHtml(prop.name)} ${t.groupLabel ? '• ' + escapeHtml(t.groupLabel) : ''}</div>
-                                <div class="text-xs font-bold text-theme-text truncate">${escapeHtml(t.partner)}</div>
-                                <div class="text-xs font-mono ${t.type === 'INCOME' ? 'text-theme-green' : 'text-theme-red'}">${t.type === 'INCOME' ? '+' : '-'}${formatMoney(t.amount)}</div>
-                            </div>
-                            <button type="button" onclick="toggleTransactionPaidStatus('${escapeJsSingle(t.id)}')" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold ${isPaid ? 'bg-theme-green text-theme-accentText' : 'bg-theme-red text-white'}">
-                                ${isPaid ? '✓ FIZETVE' : '⏳ FIZETETLEN'}
-                            </button>
-                        </div>
-                    `;
-                }).join('');
-
-                dayItemsEl.innerHTML = remHtml + txHtml;
-            }
+            document.getElementById('calendar-grid').innerHTML = cellsHtml;
+            renderSelectedCalendarDay(selectedCalendarDay);
         }
 
-        function selectCalendarDay(dateStr) {
-            selectedCalendarDay = dateStr;
+        function selectCalendarDay(iso) {
+            selectedCalendarDay = iso;
             renderCalendarView();
+        }
+
+        function renderSelectedCalendarDay(iso) {
+            document.getElementById('selected-day-title').textContent = iso || '—';
+            const container = document.getElementById('selected-day-items');
+            const txs = getPeriodTransactions().filter(t => t.date === iso);
+            const rems = appState.reminders.filter(r => r.date === iso && (selectedPropertyId === 'ALL' || r.propertyId === selectedPropertyId));
+
+            if (txs.length === 0 && rems.length === 0) {
+                container.innerHTML = `<p class="text-xs text-theme-muted py-6 text-center">Erre a napra nincs rögzített tétel vagy emlékeztető.</p>`;
+                return;
+            }
+
+            const remHtml = rems.map(r => {
+                const prop = getPropertyById(r.propertyId);
+                return `
+                    <div style="border-left: 4px solid #A855F7;" class="bg-purple-500/10 border border-purple-500/30 rounded-xl p-3 space-y-1.5">
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="text-[11px] font-bold text-purple-300">🔔 Emlékeztető (${escapeHtml(prop.name)})</span>
+                            <button type="button" onclick="toggleReminderDone('${escapeJsSingle(r.id)}')" class="px-2 py-0.5 rounded text-[10px] font-bold ${r.isDone ? 'bg-theme-green text-theme-accentText' : 'bg-purple-500 text-white'}">
+                                ${r.isDone ? '✓ Kész' : 'Nyugtáz'}
+                            </button>
+                        </div>
+                        <div class="text-xs font-bold text-theme-text ${r.isDone ? 'line-through opacity-70' : ''}">${escapeHtml(r.title)}</div>
+                        <div class="text-[11px] font-mono text-theme-muted">${escapeHtml(r.sender)} ➔ ${escapeHtml(r.recipient)}${r.amount > 0 ? ' • ' + formatMoney(r.amount) : ''}</div>
+                    </div>
+                `;
+            }).join('');
+
+            const txHtml = txs.map(t => {
+                const isPaid = t.isPaid !== false;
+                const prop = getPropertyById(t.propertyId);
+                const stripeColor = sanitizeColor(t.colorTag || prop.color);
+                return `
+                    <div style="border-left: 4px solid ${stripeColor};" class="bg-theme-bg border border-theme-border rounded-xl p-3 flex items-center justify-between gap-2">
+                        <div class="min-w-0">
+                            <div class="text-xs font-bold text-theme-text truncate">[${escapeHtml(prop.name)}] ${escapeHtml(t.partner)}</div>
+                            <div class="text-[11px] font-mono ${t.type === 'EXPENSE' ? 'text-theme-red' : 'text-theme-green'}">${t.type === 'EXPENSE' ? '-' : '+'}${formatMoney(t.amount)}</div>
+                        </div>
+                        <button type="button" onclick="toggleTransactionPaidStatus('${escapeJsSingle(t.id)}')" class="px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold ${isPaid ? 'bg-theme-green/20 text-theme-green' : 'bg-theme-red text-white'}">
+                            ${isPaid ? '✓ FIZETVE' : '⏳ FIZETETLEN'}
+                        </button>
+                    </div>
+                `;
+            }).join('');
+
+            container.innerHTML = remHtml + txHtml;
         }
 
         // =========================================================================
@@ -4323,126 +4444,112 @@
             const tbody = document.getElementById('audit-table-body');
             if (!tbody) return;
 
-            const userF = document.getElementById('audit-filter-user')?.value || 'ALL';
-            const actF = document.getElementById('audit-filter-action')?.value || 'ALL';
+            const userFilter = document.getElementById('audit-filter-user')?.value || 'ALL';
+            const actionFilter = document.getElementById('audit-filter-action')?.value || 'ALL';
 
-            const filtered = appState.auditLog.filter(item => {
-                if (userF !== 'ALL' && item.user !== userF) return false;
-                if (actF !== 'ALL' && item.actionCode !== actF) return false;
+            const logs = appState.auditLog.filter(item => {
+                if (userFilter !== 'ALL' && item.user !== userFilter) return false;
+                if (actionFilter !== 'ALL' && item.actionCode !== actionFilter) return false;
                 return true;
             });
 
-            if (filtered.length === 0) {
-                tbody.innerHTML = `<tr><td colspan="4" class="py-8 text-center text-theme-muted">Még nincs rögzített tevékenységnapló bejegyzés.</td></tr>`;
+            if (logs.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="4" class="py-6 text-center text-theme-muted">Még nincs naplózott tevékenység.</td></tr>`;
                 return;
             }
 
-            tbody.innerHTML = filtered.map(item => `
-                <tr class="hover:bg-theme-cardHover transition">
-                    <td class="py-2.5 px-3 font-mono text-[11px] text-theme-muted whitespace-nowrap">${escapeHtml(item.timestamp)}</td>
-                    <td class="py-2.5 px-3 font-bold text-theme-text whitespace-nowrap">${escapeHtml(item.badge || '')} ${escapeHtml(item.user)}</td>
-                    <td class="py-2.5 px-3 whitespace-nowrap">
-                        <span class="px-2 py-0.5 rounded text-[11px] font-mono font-bold bg-theme-accent/15 text-theme-accent">${escapeHtml(item.actionLabel)}</span>
+            tbody.innerHTML = logs.slice(0, 120).map(item => `
+                <tr class="hover:bg-theme-cardHover/60">
+                    <td class="py-2.5 px-3 font-mono text-theme-muted whitespace-nowrap">${escapeHtml(item.timestamp)}</td>
+                    <td class="py-2.5 px-3 font-bold whitespace-nowrap">
+                        <span class="px-2 py-0.5 rounded bg-theme-bg border border-theme-border text-theme-accent">${escapeHtml(item.badge)} ${escapeHtml(item.user)}</span>
                     </td>
-                    <td class="py-2.5 px-3 text-theme-text">${escapeHtml(item.detail)}</td>
+                    <td class="py-2.5 px-3 font-semibold text-theme-text whitespace-nowrap">${escapeHtml(item.actionLabel)}</td>
+                    <td class="py-2.5 px-3 text-theme-muted">${escapeHtml(item.detail)}</td>
                 </tr>
             `).join('');
         }
 
         // =========================================================================
-        // NYOMTATÁS, OCR, EXPORT / IMPORT ÉS MINTA ADATOK
+        // OCR (CSEKK / BLOKK / BEVÁSÁRLÓLISTA OLVASÓ)
         // =========================================================================
-        function openPrintModal() {
-            const propName = selectedPropertyId === 'ALL' ? 'Összes ingatlan' : getPropertyById(selectedPropertyId).name;
-            const periodStr = selectedMonth === 'ALL' ? `${selectedYear} (Teljes év)` : `${selectedYear}. ${MONTH_NAMES[selectedMonth]}`;
-            document.getElementById('print-preview-prop').textContent = propName;
-            document.getElementById('print-preview-period').textContent = periodStr;
-            const modal = document.getElementById('print-options-modal');
-            modal.classList.remove('hidden');
-            modal.classList.add('flex');
-        }
-
-        function closePrintModal() {
-            const modal = document.getElementById('print-options-modal');
-            modal.classList.add('hidden');
-            modal.classList.remove('flex');
-        }
-
-        function executePrintReport() {
-            const propName = selectedPropertyId === 'ALL' ? 'Összes ingatlan' : getPropertyById(selectedPropertyId).name;
-            const periodStr = selectedMonth === 'ALL' ? `${selectedYear} (Teljes év)` : `${selectedYear}. ${MONTH_NAMES[selectedMonth]}`;
-            document.getElementById('print-subtitle').textContent = `Ingatlan: ${propName} • Időszak: ${periodStr}`;
-            document.getElementById('print-generated-date').textContent = `Készült: ${toISODate(new Date())}`;
-            document.getElementById('print-generated-by').textContent = `Készítette: ${currentUserKey || 'Zoli'}`;
-            closePrintModal();
-            setTimeout(() => window.print(), 150);
-        }
+        let ocrImageDataUrl = '';
 
         function handleOcrImageUpload(e) {
-            const file = e.target.files?.[0];
+            const file = e.target.files[0];
             if (!file) return;
             const reader = new FileReader();
-            reader.onload = () => {
-                document.getElementById('ocr-image-preview').src = reader.result;
+            reader.onload = (ev) => {
+                ocrImageDataUrl = ev.target.result;
+                document.getElementById('ocr-image-preview').src = ocrImageDataUrl;
                 document.getElementById('ocr-preview-wrapper').classList.remove('hidden');
+                showToast('Fotó betöltve! Kattints a „Szöveg felismerése” gombra.', 'info');
             };
             reader.readAsDataURL(file);
         }
 
         async function runOcrRecognition() {
-            const imgSrc = document.getElementById('ocr-image-preview').src;
-            if (!imgSrc) return;
-            const box = document.getElementById('ocr-progress-box');
+            if (!ocrImageDataUrl || typeof Tesseract === 'undefined') {
+                showToast('Előbb válassz ki egy fotót!', 'error');
+                return;
+            }
+            const progBox = document.getElementById('ocr-progress-box');
             const statusText = document.getElementById('ocr-status-text');
             const pctText = document.getElementById('ocr-progress-pct');
             const bar = document.getElementById('ocr-progress-bar');
 
-            box.classList.remove('hidden');
-            statusText.textContent = 'OCR felismerés folyamatban...';
+            progBox.classList.remove('hidden');
+            statusText.textContent = 'Szöveg felismerése folyamatban...';
 
             try {
-                const worker = await Tesseract.createWorker('hun+eng', 1, {
+                const res = await Tesseract.recognize(ocrImageDataUrl, 'hun+eng', {
                     logger: m => {
-                        if (m.status === 'recognizing text' && typeof m.progress === 'number') {
-                            const p = Math.round(m.progress * 100);
+                        if (m.status === 'recognizing text') {
+                            const p = Math.round((m.progress || 0) * 100);
                             pctText.textContent = `${p}%`;
                             bar.style.width = `${p}%`;
                         }
                     }
                 });
-                const { data } = await worker.recognize(imgSrc);
-                await worker.terminate();
-                document.getElementById('ocr-raw-text').value = data.text || '';
-                parseReceiptText(data.text || '');
+                const text = res.data.text || '';
+                document.getElementById('ocr-raw-text').value = text;
+                parseOcrTextToFields(text);
                 statusText.textContent = 'Felismerés kész!';
-                pctText.textContent = '100%';
-                bar.style.width = '100%';
+                showToast('Szöveg sikeresen kiolvasva!', 'success');
             } catch (err) {
-                statusText.textContent = 'Hiba történt az OCR közben.';
-                showToast('OCR hiba – illeszd be a szöveget kézzel.', 'error');
+                statusText.textContent = 'OCR hiba';
+                showToast('Nem sikerült kiolvasni a képet. Próbáld a Minta csekk gombot vagy írd be a szöveget.', 'error');
             }
         }
 
         function loadDemoReceiptText() {
-            const demo = `MVM NEXT ENERGIATECHNIKA ZRT.\nSárga csekk / Áram\n2026-05-18\nFIZETENDŐ ÖSSZEG: 28 450 Ft`;
-            document.getElementById('ocr-raw-text').value = demo;
-            parseReceiptText(demo);
+            const sample = `MVM Next Energiakereskedelmi Zrt.\nBefizetendő összeg: 28 450 Ft\nFizetési határidő: ${toISODate(new Date())}`;
+            document.getElementById('ocr-raw-text').value = sample;
+            document.getElementById('ocr-preview-wrapper').classList.remove('hidden');
+            parseOcrTextToFields(sample);
+            showToast('Minta csekk betöltve!', 'info');
         }
 
-        function parseReceiptText(rawText) {
+        function parseOcrTextToFields(rawText) {
             const lines = rawText.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-            if (lines.length > 0) document.getElementById('ocr-parsed-partner').value = lines[0].slice(0, 45);
-            const matches = [...rawText.matchAll(/(\d{1,3}(?:[\s\u00A0]\d{3})+|\d{4,7})\s*(?:Ft|HUF)?/gi)];
-            if (matches.length > 0) {
-                const nums = matches.map(m => parseInt(m[1].replace(/[\s\u00A0]/g, ''), 10)).filter(n => n > 0 && n < 50000000);
-                if (nums.length > 0) document.getElementById('ocr-parsed-total').value = Math.max(...nums);
+            if (lines.length > 0) {
+                document.getElementById('ocr-parsed-partner').value = lines[0].slice(0, 45);
             }
-            const dateMatch = rawText.match(/\b(202\d)[.\-/](0[1-9]|1[0-2])[.\-/](0[1-9]|[12]\d|3[01])\b/);
-            if (dateMatch) document.getElementById('ocr-parsed-date').value = `${dateMatch[1]}-${dateMatch[2]}-${dateMatch[3]}`;
+            const amountMatches = [...rawText.matchAll(/(\d[\d\s]{1,10})\s*(?:Ft|HUF|EUR|€)/gi)];
+            if (amountMatches.length > 0) {
+                const lastNum = parseFloat(amountMatches[amountMatches.length - 1][1].replace(/\s+/g, ''));
+                if (!isNaN(lastNum) && lastNum > 0) {
+                    document.getElementById('ocr-parsed-total').value = lastNum;
+                }
+            }
+            if (/mvm|gáz|villany|víz|áram|rezsi|csekk/i.test(rawText)) {
+                document.getElementById('ocr-parsed-category').value = 'cat_utilities';
+                document.getElementById('ocr-parsed-kind').value = 'UTILITY';
+            }
         }
 
         function saveOcrWholeReceipt() {
-            const partner = document.getElementById('ocr-parsed-partner').value.trim() || 'Fotóból rögzített tétel';
+            const partner = document.getElementById('ocr-parsed-partner').value.trim() || 'Felismert tétel';
             const total = parseFloat(document.getElementById('ocr-parsed-total').value);
             const date = document.getElementById('ocr-parsed-date').value || toISODate(new Date());
             const categoryId = document.getElementById('ocr-parsed-category').value;
@@ -4451,7 +4558,12 @@
             const isPaid = document.getElementById('ocr-parsed-paid').value === 'true';
 
             if (isNaN(total) || total <= 0) {
-                showToast('Add meg a tétel összegét!', 'error');
+                showToast('Add meg a végösszeget!', 'error');
+                return;
+            }
+
+            if (evaluatePurchaseLimit(date, total, null).exceeded && !isCurrentUserAdmin()) {
+                showToast('Havi vásárlási keret túllépve! Csak az Admin emelheti a keretet.', 'error');
                 return;
             }
 
@@ -4464,11 +4576,11 @@
                 propertyId,
                 categoryId,
                 billKind,
-                groupLabel: getCategoryById(categoryId).name,
+                groupLabel: billKind === 'UTILITY' ? 'Rezsi & Közmű' : 'Élelmiszer & Háztartás',
                 partner,
                 date,
                 colorTag: sanitizeColor(prop.color),
-                paymentMethod: 'CARD',
+                paymentMethod: 'CASH',
                 note: 'OCR fotófelismerésből rögzítve',
                 createdBy: currentUserKey,
                 paidBy: isPaid ? currentUserKey : null
@@ -4478,14 +4590,51 @@
             saveState();
             renderAll();
             switchMainTab('overview');
-            showToast(`OCR tétel rögzítve (${prop.name}): ${formatMoney(total)}`, 'success');
+            showToast(`Rögzítve: ${partner} – ${formatMoney(total)}`, 'success');
+        }
+
+        // =========================================================================
+        // NYOMTATÁS, EXPORT / IMPORT (JSON, CSV) ÉS MINTA ADATOK
+        // =========================================================================
+        function openPrintModal() {
+            const propLabel = selectedPropertyId === 'ALL' ? 'Összes ingatlan' : getPropertyById(selectedPropertyId).name;
+            const periodLabel = selectedMonth === 'ALL' ? `${selectedYear} (Teljes év)` : `${selectedYear}. ${MONTH_NAMES[selectedMonth]}`;
+            document.getElementById('print-preview-prop').textContent = propLabel;
+            document.getElementById('print-preview-period').textContent = periodLabel;
+
+            const modal = document.getElementById('print-options-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closePrintModal() {
+            const modal = document.getElementById('print-options-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function executePrintReport() {
+            const propLabel = selectedPropertyId === 'ALL' ? 'Összes ingatlan' : getPropertyById(selectedPropertyId).name;
+            const periodLabel = selectedMonth === 'ALL' ? `${selectedYear} (Teljes év)` : `${selectedYear}. ${MONTH_NAMES[selectedMonth]}`;
+            document.getElementById('print-subtitle').textContent = `Ingatlan: ${propLabel} • Időszak: ${periodLabel}`;
+            document.getElementById('print-generated-date').textContent = `Készült: ${toISODate(new Date())}`;
+            document.getElementById('print-generated-by').textContent = `Készítette: ${currentUserKey || 'Zoli'}`;
+
+            closePrintModal();
+            setTimeout(() => window.print(), 150);
         }
 
         async function exportJSON() {
             if (!hasPermission('canBackup')) {
-                showToast('Nincs jogosultságod mentés exportálásához!', 'error');
+                showToast('Nincs jogosultságod adatmentés exportálásához.', 'error');
                 return;
             }
+            appState.lastBackupAt = toISODate(new Date());
+            appState.updatedAt = Date.now();
+            logAudit('ADMIN', 'JSON mentés exportálva', `Mentési cél: ${appState.saveLocationConfig?.folderLabel || 'alapértelmezett'}`);
+            saveState();
+            updateLastBackupLabel();
+
             const fileName = buildConfiguredJsonFilename();
             const jsonStr = JSON.stringify(appState, null, 2);
 
@@ -4502,11 +4651,10 @@
                         const writable = await handle.createWritable();
                         await writable.write(jsonStr);
                         await writable.close();
-                        appState.lastBackupAt = toISODate(new Date());
-                        logAudit('ADMIN', 'JSON mentés exportálva', `Fájl: ${fileName}`);
-                        saveState();
+                        appState.saveLocationConfig.lastLoadSource = handle.name || fileName;
+                        localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
                         updateLastBackupLabel();
-                        showToast(`JSON mentve: ${fileName}`, 'success');
+                        showToast(`JSON mentve: ${handle.name || fileName}`, 'success');
                         return;
                     }
                 } catch (err) {
@@ -4521,134 +4669,129 @@
             a.download = fileName;
             a.click();
             URL.revokeObjectURL(url);
-
-            appState.lastBackupAt = toISODate(new Date());
-            logAudit('ADMIN', 'JSON mentés exportálva', `Fájl: ${fileName}`);
-            saveState();
-            updateLastBackupLabel();
-            showToast(`JSON mentve: ${fileName}`, 'success');
+            showToast(`JSON mentés letöltve: ${fileName}`, 'success');
         }
 
-        function importJSON(event) {
+        function importJSON(e) {
             if (!hasPermission('canBackup')) {
-                showToast('Nincs jogosultságod mentés visszatöltéséhez!', 'error');
-                event.target.value = '';
+                showToast('Nincs jogosultságod adatmentés visszatöltéséhez.', 'error');
+                e.target.value = '';
                 return;
             }
-            const file = event.target.files?.[0];
+            const file = e.target.files[0];
             if (!file) return;
             const reader = new FileReader();
-            reader.onload = () => {
+            reader.onload = (ev) => {
                 try {
-                    const parsed = JSON.parse(reader.result);
+                    const parsed = JSON.parse(ev.target.result);
                     if (parsed && Array.isArray(parsed.transactions)) {
-                        const loadedSourceName = file.name;
+                        const loadedName = file.name;
                         appState = normalizeImportedState(parsed);
-                        appState.saveLocationConfig.lastLoadSource = loadedSourceName;
+                        appState.saveLocationConfig.lastLoadSource = loadedName;
                         applySkin(appState.skin);
                         populateAllSelects();
-                        logAudit('ADMIN', 'Mentés betöltve (.json)', `Forrás: ${loadedSourceName}`);
+                        logAudit('ADMIN', 'Mentés betöltve (.json)', `Forrás: ${loadedName}`);
                         saveState();
                         updateLastBackupLabel();
                         renderAll();
-                        showToast(`Betöltve: ${loadedSourceName}`, 'success');
+                        showToast(`Sikeres visszatöltés innen: ${loadedName}`, 'success');
                     } else {
                         showToast('Érvénytelen JSON fájl.', 'error');
                     }
                 } catch (err) {
-                    showToast('Hibás JSON formátum.', 'error');
+                    showToast('Hibás JSON fájlformátum.', 'error');
                 }
+                e.target.value = '';
             };
             reader.readAsText(file);
-            event.target.value = '';
-        }
-
-        function updateLastBackupLabel() {
-            const el = document.getElementById('last-backup-label');
-            if (!el) return;
-            const cfg = appState.saveLocationConfig || {};
-            const folderText = cfg.folderLabel || 'alapértelmezett';
-            const sourceText = cfg.lastLoadSource ? ` • Forrás: ${cfg.lastLoadSource}` : '';
-            el.textContent = `Mentés: ${folderText}${sourceText}`;
         }
 
         function exportCSV() {
-            const rows = [['Dátum', 'Ingatlan', 'Csoport', 'Típus', 'Állapot', 'Jelleg', 'Kategória', 'Partner', 'Összeg', 'Rögzítette', 'Fizette']];
-            getPeriodTransactions().forEach(t => {
-                rows.push([
-                    t.date,
-                    getPropertyById(t.propertyId).name,
-                    t.groupLabel || '',
-                    t.type,
-                    t.isPaid !== false ? 'FIZETVE' : 'FIZETETLEN',
-                    t.billKind || 'NORMAL',
-                    getCategoryById(t.categoryId).name,
-                    t.partner || '',
-                    t.amount,
-                    t.createdBy || '',
-                    t.paidBy || ''
-                ]);
-            });
-            const csv = rows.map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(';')).join('\n');
+            const headers = ['Dátum', 'Ingatlan', 'Típus', 'Állapot', 'Jelleg', 'Csoport', 'Kategória', 'Partner', 'Összeg', 'Rögzítette', 'Fizette'];
+            const rows = getPeriodTransactions().map(t => [
+                t.date,
+                getPropertyById(t.propertyId).name,
+                t.type === 'EXPENSE' ? 'Kiadás' : 'Bevétel',
+                t.isPaid !== false ? 'Fizetve' : 'Fizetetlen',
+                (BILL_KIND_META[t.billKind] || BILL_KIND_META.NORMAL).label,
+                t.groupLabel || 'Egyéb',
+                getCategoryById(t.categoryId).name,
+                t.partner || '',
+                t.amount,
+                t.createdBy || '',
+                t.paidBy || ''
+            ]);
+            const csv = [headers, ...rows].map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(';')).join('\n');
             const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
             a.href = url;
-            a.download = `ingatlan_haztartas_${toISODate(new Date())}.csv`;
+            a.download = `haztartas_ingatlan_${selectedYear}.csv`;
             a.click();
             URL.revokeObjectURL(url);
             showToast('CSV exportálva!', 'success');
         }
 
-        function updateCategoryBudget(catId, newVal) {
-            if (!hasPermission('canEditBudgets')) {
-                showToast('Nincs jogosultságod költségkeret módosításához!', 'error');
-                return;
-            }
-            const cat = appState.categories.find(c => c.id === catId);
-            if (!cat) return;
-            cat.budget = Math.max(0, parseFloat(newVal) || 0);
-            logAudit('EDIT', 'Költségkeret módosítva', `${cat.name} új kerete: ${formatMoney(cat.budget)}`);
-            saveState();
-            renderAll();
-            showToast(`${cat.name} kerete frissítve.`, 'success');
+        function updateLastBackupLabel() {
+            const el = document.getElementById('last-backup-label');
+            if (!el) return;
+            const folder = appState.saveLocationConfig?.folderLabel || 'alapértelmezett';
+            const lastSrc = appState.saveLocationConfig?.lastLoadSource;
+            const backupInfo = appState.lastBackupAt ? ` • Mentve: ${appState.lastBackupAt}` : '';
+            const srcInfo = lastSrc ? ` • Forrás: ${lastSrc}` : '';
+            el.textContent = `Cél: ${folder}${backupInfo}${srcInfo}`;
         }
 
         function loadSampleData() {
             openConfirmModal(
                 'Minta adatok betöltése',
-                'Betöltjük az 5 ingatlanhoz (Táncsics 54, Vasút 64, Vasút 66, Fecske 5, Vadvirág 2) tartozó rezsi, hitel, iskola, befektetés és javítás minta tételeket?',
+                'Betölti az 5 ingatlanhoz (Táncsics 54, Vasút 64, Vasút 66, Fecske 5, Vadvirág 2) tartozó minta rezsiket, hiteleket, csoportokat és emlékeztetőket?',
                 () => {
                     const y = selectedYear;
                     const m = String((selectedMonth === 'ALL' ? nowObj.getMonth() : selectedMonth) + 1).padStart(2, '0');
 
                     appState.recurringTemplates = [
-                        { id: 'tpl_1', propertyId: 'prop_tancsics_54', title: 'MVM Villany (Táncsics 54)', kind: 'UTILITY', amount: 22500, groupLabel: 'Rezsi & Közmű', dayOfMonth: 10, categoryId: 'cat_utilities', colorTag: '#F0B90B' },
-                        { id: 'tpl_2', propertyId: 'prop_tancsics_54', title: 'OTP Lakáshitel', kind: 'LOAN', amount: 118000, groupLabel: 'Hitel & Törlesztés', dayOfMonth: 15, categoryId: 'cat_loans', colorTag: '#3B82F6', remainingMonths: 96 },
-                        { id: 'tpl_3', propertyId: 'prop_vasut_64', title: 'MVM Gáz (Vasút 64)', kind: 'UTILITY', amount: 19800, groupLabel: 'Rezsi & Közmű', dayOfMonth: 12, categoryId: 'cat_utilities', colorTag: '#0ECB81' },
-                        { id: 'tpl_4', propertyId: 'prop_vasut_66', title: 'Víz & Csatorna (Vasút 66)', kind: 'UTILITY', amount: 9400, groupLabel: 'Rezsi & Közmű', dayOfMonth: 18, categoryId: 'cat_utilities', colorTag: '#3B82F6' },
-                        { id: 'tpl_5', propertyId: 'prop_fecske_5', title: 'Internet & Biztosítás (Fecske 5)', kind: 'BILL', amount: 12900, groupLabel: 'Rezsi & Közmű', dayOfMonth: 20, categoryId: 'cat_subs', colorTag: '#EC4899' },
-                        { id: 'tpl_6', propertyId: 'prop_vadvirag_2', title: 'Törlesztő & Rezsi (Vadvirág 2)', kind: 'LOAN', amount: 76000, groupLabel: 'Hitel & Törlesztés', dayOfMonth: 22, categoryId: 'cat_loans', colorTag: '#8B5CF6', remainingMonths: 60 }
+                        { id: 'tpl_1', propertyId: 'prop_tancsics_54', title: 'MVM Villany (Táncsics 54)', kind: 'UTILITY', amount: 22500, groupLabel: 'Rezsi & Közmű', dayOfMonth: 10, categoryId: 'cat_utilities', colorTag: '#F0B90B', sortOrder: 0 },
+                        { id: 'tpl_2', propertyId: 'prop_tancsics_54', title: 'OTP Lakáshitel', kind: 'LOAN', amount: 118000, groupLabel: 'Hitel & Törlesztés', dayOfMonth: 15, categoryId: 'cat_loans', colorTag: '#3B82F6', remainingMonths: 96, sortOrder: 1 },
+                        { id: 'tpl_3', propertyId: 'prop_vasut_64', title: 'Gázszámla (Vasút 64)', kind: 'UTILITY', amount: 31000, groupLabel: 'Rezsi & Közmű', dayOfMonth: 12, categoryId: 'cat_utilities', colorTag: '#0ECB81', sortOrder: 2 },
+                        { id: 'tpl_4', propertyId: 'prop_vasut_66', title: 'Vízdíj & Csatorna (Vasút 66)', kind: 'UTILITY', amount: 11400, groupLabel: 'Rezsi & Közmű', dayOfMonth: 18, categoryId: 'cat_utilities', colorTag: '#3B82F6', sortOrder: 3 },
+                        { id: 'tpl_5', propertyId: 'prop_fecske_5', title: 'Internet & TV (Fecske 5)', kind: 'BILL', amount: 9800, groupLabel: 'Rezsi & Közmű', dayOfMonth: 20, categoryId: 'cat_subs', colorTag: '#EC4899', sortOrder: 4 },
+                        { id: 'tpl_6', propertyId: 'prop_vadvirag_2', title: 'Vadvirág 2 Rezsi & Karbantartás', kind: 'UTILITY', amount: 16500, groupLabel: 'Javítás & Felújítás', dayOfMonth: 22, categoryId: 'cat_repair', colorTag: '#8B5CF6', sortOrder: 5 }
                     ];
 
                     appState.transactions = [
-                        { id: 's1', type: 'INCOME', isPaid: true, amount: 680000, propertyId: 'prop_tancsics_54', categoryId: 'cat_income', billKind: 'NORMAL', groupLabel: 'Befektetés & Megtakarítás', partner: 'Családi bevétel / Fizetés', date: `${y}-${m}-03`, colorTag: '#0ECB81', createdBy: 'Zoli', paidBy: 'Zoli' },
-                        { id: 's2', type: 'EXPENSE', isPaid: true, amount: 22500, propertyId: 'prop_tancsics_54', categoryId: 'cat_utilities', billKind: 'UTILITY', groupLabel: 'Rezsi & Közmű', partner: 'MVM Villany (Táncsics 54)', date: `${y}-${m}-10`, colorTag: '#F0B90B', createdBy: 'Patti', paidBy: 'Patti' },
-                        { id: 's3', type: 'EXPENSE', isPaid: false, amount: 118000, propertyId: 'prop_tancsics_54', categoryId: 'cat_loans', billKind: 'LOAN', groupLabel: 'Hitel & Törlesztés', partner: 'OTP Lakáshitel', date: `${y}-${m}-15`, colorTag: '#3B82F6', createdBy: 'Zoli' },
-                        { id: 's4', type: 'EXPENSE', isPaid: false, amount: 19800, propertyId: 'prop_vasut_64', categoryId: 'cat_utilities', billKind: 'UTILITY', groupLabel: 'Rezsi & Közmű', partner: 'MVM Gáz (Vasút 64)', date: `${y}-${m}-12`, colorTag: '#0ECB81', createdBy: 'Zoli' },
-                        { id: 's5', type: 'EXPENSE', isPaid: true, amount: 26500, propertyId: 'prop_tancsics_54', categoryId: 'cat_school', billKind: 'NORMAL', groupLabel: 'Iskola & Oktatás', partner: 'Iskolai befizetés & füzetek', date: `${y}-${m}-08`, colorTag: '#EC4899', createdBy: 'Patti', paidBy: 'Patti' },
-                        { id: 's6', type: 'EXPENSE', isPaid: true, amount: 50000, propertyId: 'prop_vasut_66', categoryId: 'cat_invest', billKind: 'NORMAL', groupLabel: 'Befektetés & Megtakarítás', partner: 'Állampapír / Megtakarítás', date: `${y}-${m}-06`, colorTag: '#14B8A6', createdBy: 'Zoli', paidBy: 'Zoli' },
-                        { id: 's7', type: 'EXPENSE', isPaid: false, amount: 34000, propertyId: 'prop_fecske_5', categoryId: 'cat_repair', billKind: 'NORMAL', groupLabel: 'Javítás & Felújítás', partner: 'Vízszerelés / Csaptelep csere', date: `${y}-${m}-19`, colorTag: '#F97316', createdBy: 'Zoli' }
+                        { id: 's1', type: 'INCOME', isPaid: true, amount: 780000, propertyId: 'prop_tancsics_54', categoryId: 'cat_income', billKind: 'NORMAL', groupLabel: 'Befektetés & Megtakarítás', partner: 'Havi Jövedelem', date: `${y}-${m}-05`, colorTag: '#0ECB81', paymentMethod: 'TRANSFER', note: '', createdBy: 'Zoli', paidBy: 'Zoli' },
+                        { id: 's2', type: 'EXPENSE', isPaid: true, amount: 22500, propertyId: 'prop_tancsics_54', categoryId: 'cat_utilities', billKind: 'UTILITY', groupLabel: 'Rezsi & Közmű', partner: 'MVM Villany (Táncsics 54)', date: `${y}-${m}-10`, colorTag: '#F0B90B', paymentMethod: 'TRANSFER', note: '', createdBy: 'Zoli', paidBy: 'Patti' },
+                        { id: 's3', type: 'EXPENSE', isPaid: false, amount: 118000, propertyId: 'prop_tancsics_54', categoryId: 'cat_loans', billKind: 'LOAN', groupLabel: 'Hitel & Törlesztés', partner: 'OTP Lakáshitel', date: `${y}-${m}-15`, colorTag: '#3B82F6', paymentMethod: 'TRANSFER', note: 'Hátralévő futamidő: 96 hó', createdBy: 'Zoli', paidBy: null },
+                        { id: 's4', type: 'EXPENSE', isPaid: false, amount: 31000, propertyId: 'prop_vasut_64', categoryId: 'cat_utilities', billKind: 'UTILITY', groupLabel: 'Rezsi & Közmű', partner: 'Gázszámla (Vasút 64)', date: `${y}-${m}-12`, colorTag: '#0ECB81', paymentMethod: 'CASH', note: '', createdBy: 'Patti', paidBy: null },
+                        { id: 's5', type: 'EXPENSE', isPaid: true, amount: 24500, propertyId: 'prop_tancsics_54', categoryId: 'cat_school', billKind: 'NORMAL', groupLabel: 'Iskola & Oktatás', partner: 'Iskolai befizetés & felszerelés', date: `${y}-${m}-08`, colorTag: '#EC4899', paymentMethod: 'CARD', note: '', createdBy: 'Patti', paidBy: 'Patti' },
+                        { id: 's6', type: 'EXPENSE', isPaid: true, amount: 50000, propertyId: 'prop_tancsics_54', categoryId: 'cat_invest', billKind: 'NORMAL', groupLabel: 'Befektetés & Megtakarítás', partner: 'Állampapír / Megtakarítás', date: `${y}-${m}-07`, colorTag: '#14B8A6', paymentMethod: 'TRANSFER', note: '', createdBy: 'Zoli', paidBy: 'Zoli' },
+                        { id: 's7', type: 'EXPENSE', isPaid: true, amount: 34200, propertyId: 'prop_vasut_66', categoryId: 'cat_repair', billKind: 'NORMAL', groupLabel: 'Javítás & Felújítás', partner: 'Vízszerelvény & Festék', date: `${y}-${m}-11`, colorTag: '#F97316', paymentMethod: 'CARD', note: '', createdBy: 'Zoli', paidBy: 'Zoli' }
                     ];
 
                     appState.reminders = [
-                        { id: 'rem_s1', sender: 'Zoli', recipient: 'Patti', propertyId: 'prop_vasut_64', title: 'Vasút 64 gázóra állás leolvasása és diktálás', date: `${y}-${m}-12`, time: '17:00', amount: 19800, priority: 'IMPORTANT', groupLabel: 'Rezsi & Közmű', note: 'Fotózd le az órát is!', isDone: false, readBy: ['Zoli'], createdAt: toISODate(new Date()) }
+                        {
+                            id: 'rem_demo_1',
+                            sender: 'Zoli',
+                            recipient: 'Patti',
+                            propertyId: 'prop_vasut_64',
+                            title: 'Gázszámla ellenőrzése és befizetése (Vasút 64)',
+                            date: `${y}-${m}-12`,
+                            time: '17:00',
+                            amount: 31000,
+                            priority: 'IMPORTANT',
+                            groupLabel: 'Rezsi & Közmű',
+                            note: 'Csekk vagy utalás a határidő előtt.',
+                            isDone: false,
+                            readBy: ['Zoli'],
+                            createdAt: toISODate(new Date())
+                        }
                     ];
 
-                    logAudit('ADMIN', 'Minta adatok betöltve', '5 ingatlan és minta tételek betöltve.');
+                    logAudit('CREATE', 'Minta adatok betöltve', '5 ingatlan minta adatai betöltve.');
                     saveState();
                     renderAll();
-                    showToast('Minta adatok betöltve!', 'success');
+                    showToast('Minta adatok sikeresen betöltve!', 'success');
                 }
             );
         }
@@ -4659,14 +4802,14 @@
                 return;
             }
             openConfirmModal(
-                'Összes adat törlése',
+                'Összes adat nullázása',
                 'Biztosan törölsz minden tranzakciót, sablont, emlékeztetőt és naplót?',
                 () => {
                     appState.transactions = [];
                     appState.recurringTemplates = [];
                     appState.reminders = [];
                     appState.auditLog = [];
-                    logAudit('DELETE', 'Minden adat nullázva', 'Admin által törölve.');
+                    logAudit('DELETE', 'Rendszer nullázva', 'Zoli törölte az összes adatot.');
                     saveState();
                     renderAll();
                     showToast('Minden adat törölve.', 'info');
@@ -4674,37 +4817,46 @@
             );
         }
 
-        function openConfirmModal(title, message, onConfirm) {
-            const modal = document.getElementById('confirm-modal');
+        let confirmCallback = null;
+        function openConfirmModal(title, message, onOk) {
             document.getElementById('confirm-title').textContent = title;
             document.getElementById('confirm-message').textContent = message;
-            modal.classList.remove('hidden');
-            modal.classList.add('flex');
-
-            const okBtn = document.getElementById('confirm-ok');
-            const cancelBtn = document.getElementById('confirm-cancel');
-            const cleanup = () => {
-                modal.classList.add('hidden');
-                modal.classList.remove('flex');
-                okBtn.onclick = null;
-                cancelBtn.onclick = null;
-            };
-            okBtn.onclick = () => { cleanup(); onConfirm(); };
-            cancelBtn.onclick = cleanup;
+            confirmCallback = onOk;
+            const m = document.getElementById('confirm-modal');
+            m.classList.remove('hidden');
+            m.classList.add('flex');
         }
+        document.getElementById('confirm-cancel').addEventListener('click', () => {
+            const m = document.getElementById('confirm-modal');
+            m.classList.add('hidden');
+            m.classList.remove('flex');
+            confirmCallback = null;
+        });
+        document.getElementById('confirm-ok').addEventListener('click', () => {
+            const cb = confirmCallback;
+            const m = document.getElementById('confirm-modal');
+            m.classList.add('hidden');
+            m.classList.remove('flex');
+            confirmCallback = null;
+            if (cb) cb();
+        });
 
         function showToast(message, type = 'info') {
             const container = document.getElementById('toast-container');
             const toast = document.createElement('div');
-            const colors = {
+            const styles = {
                 success: 'bg-theme-card border-theme-green text-theme-text',
                 error: 'bg-theme-card border-theme-red text-theme-text',
                 info: 'bg-theme-card border-theme-accent text-theme-text'
             };
-            toast.className = `pointer-events-auto border-l-4 ${colors[type] || colors.info} rounded-xl px-4 py-3 shadow-2xl text-xs font-semibold flex items-center justify-between gap-3`;
-            toast.innerHTML = `<span>${escapeHtml(message)}</span>`;
+            toast.className = `pointer-events-auto border-l-4 ${styles[type] || styles.info} border border-theme-border rounded-xl px-4 py-3 shadow-2xl text-xs sm:text-sm font-medium`;
+            toast.textContent = message;
             container.appendChild(toast);
-            setTimeout(() => toast.remove(), 3400);
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transition = 'opacity 0.25s ease';
+                setTimeout(() => toast.remove(), 260);
+            }, 3200);
         }
     </script>
 </body>
