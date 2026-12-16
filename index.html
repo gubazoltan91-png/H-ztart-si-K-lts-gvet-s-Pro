@@ -674,7 +674,7 @@
                             </span>
                         </div>
                         <div class="flex items-center gap-2 text-[11px] text-theme-muted">
-                            <span id="last-backup-label" class="truncate">Mentés helye: alapértelmezett</span>
+                            <span id="last-backup-label" class="hidden"></span>
                             <span>•</span>
                             <button type="button" onclick="logoutUser()" class="text-theme-red hover:underline font-semibold">
                                 Felhasználó váltás / Kilépés
@@ -1687,6 +1687,15 @@
 
                 <div class="bg-theme-bg border border-theme-border rounded-2xl p-4 space-y-3">
                     <h3 class="text-sm font-bold text-theme-text">📂 Kategóriák és Havi Költségkeretek Szerkesztése</h3>
+                    <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                        <input type="text" id="admin-new-category-icon" value="🏥" maxlength="4" placeholder="Ikon"
+                            class="sm:col-span-2 bg-theme-card border border-theme-border rounded-xl px-3 py-2 text-center text-xs text-theme-text">
+                        <input type="text" id="admin-new-category-name" placeholder="Új kategória neve (pl. Egészségpénztár)"
+                            class="sm:col-span-5 bg-theme-card border border-theme-border rounded-xl px-3 py-2 text-xs text-theme-text">
+                        <input type="number" id="admin-new-category-budget" step="1000" min="0" placeholder="Havi keret (Ft)"
+                            class="sm:col-span-3 bg-theme-card border border-theme-border rounded-xl px-3 py-2 text-xs font-mono text-theme-text">
+                        <button type="button" onclick="adminAddCategory()" class="sm:col-span-2 px-3.5 py-2 rounded-xl bg-theme-accent text-theme-accentText text-xs font-bold">+ Hozzáad</button>
+                    </div>
                     <div id="admin-categories-list" class="grid grid-cols-1 md:grid-cols-2 gap-2.5"></div>
                 </div>
 
@@ -1773,11 +1782,135 @@
             }
         }
 
+        function touchEntityTimestamp(item) {
+            if (item && typeof item === 'object') {
+                item.updatedAt = Date.now();
+                item.updatedBy = currentUserKey || appState.updatedBy || 'Zoli';
+            }
+            return item;
+        }
+
+        function recordDeletedEntity(bucketName, id) {
+            if (!id) return;
+            appState.tombstones = appState.tombstones || {};
+            appState.tombstones[bucketName] = appState.tombstones[bucketName] || {};
+            appState.tombstones[bucketName][id] = {
+                deletedAt: Date.now(),
+                deletedBy: currentUserKey || 'Zoli'
+            };
+        }
+
+        function mergeListWithTombstones(localArr, remoteArr, bucketName, remoteTombstones = {}) {
+            const localMap = new Map((Array.isArray(localArr) ? localArr : []).filter(x => x && x.id).map(x => [x.id, x]));
+            const remoteMap = new Map((Array.isArray(remoteArr) ? remoteArr : []).filter(x => x && x.id).map(x => [x.id, x]));
+            const localTombs = (appState.tombstones && appState.tombstones[bucketName]) || {};
+            const remoteTombs = remoteTombstones[bucketName] || {};
+            const allIds = new Set([...localMap.keys(), ...remoteMap.keys(), ...Object.keys(localTombs), ...Object.keys(remoteTombs)]);
+
+            const merged = [];
+            for (const id of allIds) {
+                const loc = localMap.get(id);
+                const rem = remoteMap.get(id);
+                const locDel = Number(localTombs[id]?.deletedAt) || 0;
+                const remDel = Number(remoteTombs[id]?.deletedAt) || 0;
+                const maxDel = Math.max(locDel, remDel);
+                const locUpd = Number(loc?.updatedAt) || 0;
+                const remUpd = Number(rem?.updatedAt) || 0;
+
+                if (maxDel > 0 && maxDel >= Math.max(locUpd, remUpd)) {
+                    continue;
+                }
+
+                if (loc && rem) {
+                    merged.push(remUpd > locUpd ? { ...loc, ...rem } : { ...rem, ...loc });
+                } else if (loc) {
+                    merged.push(loc);
+                } else if (rem) {
+                    merged.push(rem);
+                }
+            }
+            return merged;
+        }
+
+        function mergeAppStates(localState, remoteState) {
+            const loc = normalizeImportedState(localState);
+            const rem = normalizeImportedState(remoteState);
+            const remTombs = (remoteState && remoteState.tombstones) || {};
+
+            const mergedGroups = Array.from(new Set([
+                ...(Array.isArray(rem.customGroups) ? rem.customGroups : []),
+                ...(Array.isArray(loc.customGroups) ? loc.customGroups : [])
+            ]));
+
+            const catMap = new Map();
+            (Array.isArray(rem.categories) ? rem.categories : []).forEach(c => {
+                if (c && c.id) catMap.set(c.id, { ...c });
+            });
+            (Array.isArray(loc.categories) ? loc.categories : []).forEach(c => {
+                if (c && c.id) {
+                    const prev = catMap.get(c.id) || {};
+                    catMap.set(c.id, { ...prev, ...c });
+                }
+            });
+
+            const propMap = new Map();
+            (Array.isArray(rem.properties) ? rem.properties : []).forEach(p => {
+                if (p && p.id) propMap.set(p.id, { ...p });
+            });
+            (Array.isArray(loc.properties) ? loc.properties : []).forEach(p => {
+                if (p && p.id) {
+                    const prev = propMap.get(p.id) || {};
+                    propMap.set(p.id, { ...prev, ...p });
+                }
+            });
+
+            return {
+                ...rem,
+                ...loc,
+                properties: Array.from(propMap.values()),
+                customGroups: mergedGroups,
+                categories: Array.from(catMap.values()),
+                transactions: mergeListWithTombstones(loc.transactions, rem.transactions, 'transactions', remTombs),
+                recurringTemplates: mergeListWithTombstones(loc.recurringTemplates, rem.recurringTemplates, 'recurringTemplates', remTombs),
+                reminders: mergeListWithTombstones(loc.reminders, rem.reminders, 'reminders', remTombs),
+                auditLog: mergeListWithTombstones(loc.auditLog, rem.auditLog, 'auditLog', remTombs),
+                monthlyPurchaseLimits: {
+                    ...(rem.monthlyPurchaseLimits || {}),
+                    ...(loc.monthlyPurchaseLimits || {})
+                },
+                monthlySavings: {
+                    ...(rem.monthlySavings || {}),
+                    ...(loc.monthlySavings || {})
+                },
+                tombstones: {
+                    transactions: { ...(remTombs.transactions || {}), ...(loc.tombstones?.transactions || {}) },
+                    recurringTemplates: { ...(remTombs.recurringTemplates || {}), ...(loc.tombstones?.recurringTemplates || {}) },
+                    reminders: { ...(remTombs.reminders || {}), ...(loc.tombstones?.reminders || {}) },
+                    auditLog: { ...(remTombs.auditLog || {}), ...(loc.tombstones?.auditLog || {}) }
+                },
+                updatedAt: Math.max(Number(localState?.updatedAt) || 0, Number(remoteState?.updatedAt) || 0, Date.now()),
+                updatedBy: currentUserKey || localState?.updatedBy || remoteState?.updatedBy || 'Zoli'
+            };
+        }
+
         async function pushStateToFirebase(manual = false) {
             try {
-                setFirebaseSyncBadge('syncing', manual ? '☁️ Küldés...' : '☁️ Mentés...');
-                appState.updatedAt = Date.now();
-                appState.updatedBy = currentUserKey || appState.updatedBy || 'Zoli';
+                setFirebaseSyncBadge('syncing', manual ? '☁️ Fésülés & Küldés...' : '☁️ Mentés...');
+                let latestRemote = null;
+                try {
+                    const getRes = await fetch(getFirebaseEndpoint(), { method: 'GET' });
+                    if (getRes.ok) {
+                        latestRemote = await getRes.json();
+                    }
+                } catch (_) {}
+
+                if (latestRemote && typeof latestRemote === 'object') {
+                    appState = mergeAppStates(appState, latestRemote);
+                    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(appState)); } catch (_) {}
+                } else {
+                    appState.updatedAt = Date.now();
+                    appState.updatedBy = currentUserKey || appState.updatedBy || 'Zoli';
+                }
 
                 const res = await fetch(getFirebaseEndpoint(), {
                     method: 'PUT',
@@ -1791,7 +1924,7 @@
                 }
 
                 setFirebaseSyncBadge('synced', '☁️ Firebase OK');
-                if (manual) showToast('Adatok elmentve a Firebase-re!', 'success');
+                if (manual) showToast('Adatok összefésülve és elmentve a Firebase-re!', 'success');
             } catch (err) {
                 console.error('Firebase mentési hiba:', err);
                 setFirebaseSyncBadge('error', '⚠️ Firebase Hiba');
@@ -1827,29 +1960,22 @@
                     return;
                 }
 
-                const remoteUpdatedAt = Number(remoteData.updatedAt) || 0;
-                const localUpdatedAt = Number(appState.updatedAt) || 0;
+                isApplyingRemoteState = true;
+                appState = mergeAppStates(appState, remoteData);
+                try { localStorage.setItem(STORAGE_KEY, JSON.stringify(appState)); } catch (_) {}
 
-                if (manual || remoteUpdatedAt >= localUpdatedAt) {
-                    isApplyingRemoteState = true;
-                    appState = normalizeImportedState(remoteData);
-                    appState.updatedAt = remoteUpdatedAt || Date.now();
-                    try {
-                        localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
-                    } catch (e) {}
-                    applySkin(appState.skin);
-                    populateAllSelects();
-                    updateLastBackupLabel();
-                    renderLoginUserCards();
-                    if (currentUserKey) {
-                        renderAll();
-                        if (activeMainTab === 'settings' && isCurrentUserAdmin()) loadAdminSettingsUI();
-                    }
-                    isApplyingRemoteState = false;
+                applySkin(appState.skin);
+                populateAllSelects();
+                updateLastBackupLabel();
+                renderLoginUserCards();
+                if (currentUserKey) {
+                    renderAll();
+                    if (activeMainTab === 'settings' && isCurrentUserAdmin()) loadAdminSettingsUI();
                 }
+                isApplyingRemoteState = false;
 
                 setFirebaseSyncBadge('synced', '☁️ Firebase OK');
-                if (manual) showToast('Adatok frissítve a Firebase-ről!', 'success');
+                if (manual) showToast('Adatok összefésülve a Firebase-ről!', 'success');
             } catch (err) {
                 isApplyingRemoteState = false;
                 console.error('Firebase betöltési hiba:', err);
@@ -2071,7 +2197,8 @@
                 transactions: Array.isArray(parsed.transactions) ? parsed.transactions : [],
                 recurringTemplates: Array.isArray(parsed.recurringTemplates) ? parsed.recurringTemplates : [],
                 reminders: Array.isArray(parsed.reminders) ? parsed.reminders : [],
-                auditLog: Array.isArray(parsed.auditLog) ? parsed.auditLog : []
+                auditLog: Array.isArray(parsed.auditLog) ? parsed.auditLog : [],
+                tombstones: (parsed.tombstones && typeof parsed.tombstones === 'object') ? parsed.tombstones : { transactions: {}, recurringTemplates: {}, reminders: {}, auditLog: {} }
             };
         }
 
@@ -2132,9 +2259,63 @@
             renderColorSwatches('tpl-color-swatches', 'tpl-color', '#F0B90B');
             populateAllSelects();
             updateLastBackupLabel();
-            renderLoginUserCards();
-            pullStateFromFirebase(false);
+            let savedSessionUser = '';
+            try {
+                savedSessionUser = sessionStorage.getItem(SESSION_USER_KEY) || '';
+            } catch (e) {}
+
+            if (savedSessionUser && appState.users[savedSessionUser]) {
+                selectedLoginUser = savedSessionUser;
+                activateLoggedInSession(savedSessionUser, { isReloadSync: true });
+            } else {
+                renderLoginUserCards();
+            }
+
+            initBackButtonGuard();
+            pullStateFromFirebase(false).then(() => {
+                let latestSessionUser = '';
+                try {
+                    latestSessionUser = sessionStorage.getItem(SESSION_USER_KEY) || '';
+                } catch (e) {}
+                if (latestSessionUser && appState.users[latestSessionUser]) {
+                    activateLoggedInSession(latestSessionUser, { isReloadSync: true });
+                }
+            });
         });
+
+        let backGuardInitialized = false;
+        let handlingBackPopstate = false;
+
+        function pushBackGuardState() {
+            try {
+                history.pushState({ householdBackGuard: true, ts: Date.now() }, '', window.location.href);
+            } catch (e) {}
+        }
+
+        function initBackButtonGuard() {
+            if (backGuardInitialized) return;
+            backGuardInitialized = true;
+            pushBackGuardState();
+
+            window.addEventListener('popstate', () => {
+                if (handlingBackPopstate) return;
+                handlingBackPopstate = true;
+                pushBackGuardState();
+
+                openConfirmModal(
+                    'Kilépés / Visszalépés megerősítése',
+                    'Biztosan vissza szeretnél lépni / el akarod hagyni az oldalt? A módosításaid a Firebase-ben és helyben is mentésre kerülnek.',
+                    () => {
+                        handlingBackPopstate = false;
+                        history.go(-2);
+                    },
+                    () => {
+                        handlingBackPopstate = false;
+                        pushBackGuardState();
+                    }
+                );
+            });
+        }
 
         function loadState() {
             try {
@@ -2223,16 +2404,17 @@
             document.getElementById('login-error-msg').classList.add('hidden');
         }
 
-        function submitPinLogin() {
-            const entered = document.getElementById('login-pin-input').value.trim();
-            const userObj = appState.users[selectedLoginUser];
-            if (!userObj || entered !== String(userObj.pin)) {
-                document.getElementById('login-error-msg').classList.remove('hidden');
-                if (navigator.vibrate) try { navigator.vibrate([40, 40, 40]); } catch (e) {}
-                return;
-            }
+        const SESSION_USER_KEY = 'household_rezsi_pro_session_user_v3';
+
+        function activateLoggedInSession(userName, { isReloadSync = false } = {}) {
+            const userObj = appState.users[userName];
+            if (!userObj) return false;
 
             currentUserKey = userObj.name;
+            try {
+                sessionStorage.setItem(SESSION_USER_KEY, userObj.name);
+            } catch (e) {}
+
             document.getElementById('login-screen').classList.add('hidden');
             document.getElementById('login-pin-input').value = '';
 
@@ -2246,16 +2428,33 @@
                 if (activeMainTab === 'settings') switchMainTab('overview');
             }
 
-            logAudit('ADMIN', 'Belépés a programba', `${userObj.name} (${userObj.role}) sikeresen belépett.`);
-            saveState();
+            if (!isReloadSync) {
+                logAudit('ADMIN', 'Belépés a programba', `${userObj.name} (${userObj.role}) sikeresen belépett.`);
+                saveState();
+            }
             renderAll();
 
             const unreadForMe = getUnreadRemindersForCurrentUser();
-            if (unreadForMe.length > 0) {
+            if (isReloadSync) {
+                showToast(`☁️ Szinkronizálva a Firebase-szel (${userObj.name})`, 'success');
+            } else if (unreadForMe.length > 0) {
                 showToast(`🔔 Üdv ${userObj.name}! ${unreadForMe.length} db új emlékeztetőd érkezett!`, 'info');
             } else {
                 showToast(`Üdvözlünk, ${userObj.name}!`, 'success');
             }
+            return true;
+        }
+
+        function submitPinLogin() {
+            const entered = document.getElementById('login-pin-input').value.trim();
+            const userObj = appState.users[selectedLoginUser];
+            if (!userObj || entered !== String(userObj.pin)) {
+                document.getElementById('login-error-msg').classList.remove('hidden');
+                if (navigator.vibrate) try { navigator.vibrate([40, 40, 40]); } catch (e) {}
+                return;
+            }
+
+            activateLoggedInSession(userObj.name, { isReloadSync: false });
         }
 
         function logoutUser() {
@@ -2264,6 +2463,9 @@
                 saveState();
             }
             currentUserKey = null;
+            try {
+                sessionStorage.removeItem(SESSION_USER_KEY);
+            } catch (e) {}
             document.getElementById('login-screen').classList.remove('hidden');
             renderLoginUserCards();
         }
@@ -3030,6 +3232,7 @@
             tx.isPaid = !tx.isPaid;
             tx.paidBy = tx.isPaid ? currentUserKey : null;
             tx.paidAt = tx.isPaid ? toISODate(new Date()) : null;
+            touchEntityTimestamp(tx);
 
             logAudit(
                 'PAID_TOGGLE',
@@ -3334,6 +3537,7 @@
                 'Tétel törlése',
                 `Biztosan törlöd ezt a tételt: ${tx.partner || 'Tétel'} (${formatMoney(tx.amount)})? A törlés bekerül a tevékenységnaplóba.`,
                 () => {
+                    recordDeletedEntity('transactions', txId);
                     appState.transactions = appState.transactions.filter(t => t.id !== txId);
                     logAudit('DELETE', 'Tétel törölve', `${tx.partner || 'Tétel'} (${formatMoney(tx.amount)}, dátum: ${tx.date}) törölve lett.`);
                     saveState();
@@ -4093,6 +4297,41 @@
             renderAll();
         }
 
+        function adminAddCategory() {
+            if (!isCurrentUserAdmin()) {
+                showToast('Csak Zoli (Admin) adhat hozzá új kategóriát!', 'error');
+                return;
+            }
+            const nameInp = document.getElementById('admin-new-category-name');
+            const iconInp = document.getElementById('admin-new-category-icon');
+            const budgetInp = document.getElementById('admin-new-category-budget');
+            const name = (nameInp?.value || '').trim();
+            if (!name) {
+                showToast('Add meg az új kategória nevét!', 'error');
+                return;
+            }
+            if (appState.categories.some(c => c.name.toLowerCase() === name.toLowerCase())) {
+                showToast('Ez a kategória már létezik!', 'info');
+                return;
+            }
+            const icon = (iconInp?.value || '🏥').trim() || '🏥';
+            const budget = Math.max(0, parseFloat(budgetInp?.value) || 0);
+            const color = COLOR_PALETTE[appState.categories.length % COLOR_PALETTE.length];
+            const id = 'cat_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5);
+
+            appState.categories.push({ id, name, icon, budget, color });
+            if (nameInp) nameInp.value = '';
+            if (budgetInp) budgetInp.value = '';
+            if (iconInp) iconInp.value = '🏥';
+
+            logAudit('ADMIN', 'Új kategória hozzáadva', `${icon} ${name} (keret: ${formatMoney(budget)})`);
+            saveState();
+            populateAllSelects();
+            loadAdminSettingsUI();
+            renderAll();
+            showToast(`Új kategória hozzáadva: ${icon} ${name}`, 'success');
+        }
+
         function renderBudgetBars(catExpenseMap, multiplier) {
             const container = document.getElementById('category-budget-bars');
             const budgeted = appState.categories.filter(c => c.id !== 'cat_income' && c.budget > 0);
@@ -4735,11 +4974,7 @@
         function updateLastBackupLabel() {
             const el = document.getElementById('last-backup-label');
             if (!el) return;
-            const folder = appState.saveLocationConfig?.folderLabel || 'alapértelmezett';
-            const lastSrc = appState.saveLocationConfig?.lastLoadSource;
-            const backupInfo = appState.lastBackupAt ? ` • Mentve: ${appState.lastBackupAt}` : '';
-            const srcInfo = lastSrc ? ` • Forrás: ${lastSrc}` : '';
-            el.textContent = `Cél: ${folder}${backupInfo}${srcInfo}`;
+            el.textContent = '';
         }
 
         function loadSampleData() {
@@ -4818,19 +5053,24 @@
         }
 
         let confirmCallback = null;
-        function openConfirmModal(title, message, onOk) {
+        let confirmCancelCallback = null;
+        function openConfirmModal(title, message, onOk, onCancel = null) {
             document.getElementById('confirm-title').textContent = title;
             document.getElementById('confirm-message').textContent = message;
             confirmCallback = onOk;
+            confirmCancelCallback = onCancel;
             const m = document.getElementById('confirm-modal');
             m.classList.remove('hidden');
             m.classList.add('flex');
         }
         document.getElementById('confirm-cancel').addEventListener('click', () => {
+            const cancelCb = confirmCancelCallback;
             const m = document.getElementById('confirm-modal');
             m.classList.add('hidden');
             m.classList.remove('flex');
             confirmCallback = null;
+            confirmCancelCallback = null;
+            if (cancelCb) cancelCb();
         });
         document.getElementById('confirm-ok').addEventListener('click', () => {
             const cb = confirmCallback;
@@ -4838,6 +5078,7 @@
             m.classList.add('hidden');
             m.classList.remove('flex');
             confirmCallback = null;
+            confirmCancelCallback = null;
             if (cb) cb();
         });
 
