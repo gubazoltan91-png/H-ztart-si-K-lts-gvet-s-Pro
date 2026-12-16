@@ -361,17 +361,6 @@
                         class="w-full bg-theme-bg border border-theme-border focus:border-theme-accent rounded-xl px-3.5 py-2 text-xs font-mono text-theme-text focus:outline-none">
                 </div>
 
-                <div>
-                    <label class="block text-xs font-bold text-emerald-400 mb-1">☁️ Google Drive Webalkalmazás URL (Apps Script /exec)</label>
-                    <input type="url" id="saveloc-drive-url" placeholder="https://script.google.com/macros/s/.../exec"
-                        class="w-full bg-theme-bg border border-emerald-500/40 focus:border-emerald-400 rounded-xl px-3.5 py-2 text-[11px] font-mono text-theme-text focus:outline-none">
-                </div>
-
-                <label class="flex items-center justify-between p-2.5 rounded-xl bg-theme-bg border border-emerald-500/30 cursor-pointer">
-                    <span class="text-xs font-medium text-theme-text">☁️ Automatikus háttér-szinkron a Drive-ra mentéskor</span>
-                    <input type="checkbox" id="saveloc-auto-drive-sync" class="w-4 h-4 accent-emerald-400">
-                </label>
-
                 <label class="flex items-center justify-between p-2.5 rounded-xl bg-theme-bg border border-theme-border cursor-pointer">
                     <span class="text-xs font-medium text-theme-text">Dátum automatikus hozzáfűzése a fájlnévhez</span>
                     <input type="checkbox" id="saveloc-append-date" class="w-4 h-4 accent-theme-accent">
@@ -719,14 +708,6 @@
 
                 <button type="button" onclick="openPrintModal()" class="px-3 py-2 rounded-xl bg-theme-border/70 hover:bg-theme-border text-theme-text text-xs font-bold flex items-center justify-center gap-1.5">
                     <span>🖨️ Nyomtatás</span>
-                </button>
-
-                <button type="button" id="btn-drive-sync-push" onclick="syncToGoogleDrive()" title="Közvetlen mentés és összefésülés a Google Drive mappába" class="px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold flex items-center justify-center gap-1.5 shadow">
-                    <span>☁️ Drive Mentés</span>
-                </button>
-
-                <button type="button" id="btn-drive-sync-pull" onclick="syncFromGoogleDrive()" title="Legfrissebb adatok betöltése és összefésülése a Google Drive mappából" class="px-3 py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-sky-200 text-xs font-extrabold flex items-center justify-center gap-1.5">
-                    <span>☁️ Drive Betöltés</span>
                 </button>
 
                 <button type="button" onclick="exportJSON()" class="px-3 py-2 rounded-xl bg-theme-accent hover:bg-theme-accentHover text-theme-accentText text-xs font-bold flex items-center justify-center gap-1.5 shadow">
@@ -1755,7 +1736,6 @@
         // ALAPBEÁLLÍTÁSOK ÉS ÁLLAPOT (ZOLI ADMIN & PATTI FELHASZNÁLÓ)
         // =========================================================================
         const STORAGE_KEY = 'household_rezsi_pro_v3';
-        const DEFAULT_GOOGLE_DRIVE_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbx6-NYDkrZLxPRgeL3nPMA2GWCFMuF2QsXGaabs9riApKWgeYTeVAnphGP9K4lvNBVF5A/exec';
 
         const MONTH_NAMES = ['Január', 'Február', 'Március', 'Április', 'Május', 'Június', 'Július', 'Augusztus', 'Szeptember', 'Október', 'November', 'December'];
         const MONTH_SHORT = ['Jan', 'Feb', 'Már', 'Ápr', 'Máj', 'Jún', 'Júl', 'Aug', 'Sze', 'Okt', 'Nov', 'Dec'];
@@ -1812,15 +1792,11 @@
             soundEnabled: false,
             lastBackupAt: null,
             saveLocationConfig: {
-                folderLabel: 'Google Drive (Közös mappa)',
+                folderLabel: 'Alapértelmezett letöltési mappa',
                 filePrefix: 'ingatlan_haztartas_pro',
                 appendDate: true,
-                lastLoadSource: '',
-                driveScriptUrl: DEFAULT_GOOGLE_DRIVE_SCRIPT_URL,
-                autoDriveSync: true,
-                lastDriveSyncAt: ''
+                lastLoadSource: ''
             },
-            deletedIds: {},
             defaultMonthlyPurchaseLimit: 250000,
             monthlyPurchaseLimits: {},
             monthlySavings: {},
@@ -1893,15 +1869,11 @@
                 soundEnabled: false,
                 lastBackupAt: null,
                 saveLocationConfig: {
-                    folderLabel: 'Google Drive (Közös mappa)',
+                    folderLabel: 'Alapértelmezett letöltési mappa',
                     filePrefix: 'ingatlan_haztartas_pro',
                     appendDate: true,
-                    lastLoadSource: '',
-                    driveScriptUrl: DEFAULT_GOOGLE_DRIVE_SCRIPT_URL,
-                    autoDriveSync: true,
-                    lastDriveSyncAt: ''
+                    lastLoadSource: ''
                 },
-                deletedIds: {},
                 defaultMonthlyPurchaseLimit: 250000,
                 monthlyPurchaseLimits: {},
                 monthlySavings: {},
@@ -1936,11 +1908,7 @@
                 ...parsed,
                 saveLocationConfig: {
                     ...base.saveLocationConfig,
-                    ...(parsed.saveLocationConfig || {}),
-                    driveScriptUrl: (parsed.saveLocationConfig && parsed.saveLocationConfig.driveScriptUrl) || DEFAULT_GOOGLE_DRIVE_SCRIPT_URL
-                },
-                deletedIds: {
-                    ...(parsed.deletedIds || {})
+                    ...(parsed.saveLocationConfig || {})
                 },
                 users: {
                     Zoli: {
@@ -2058,24 +2026,9 @@
             }
         }
 
-        let autoSyncTimer = null;
-        function stampStateItems() {
-            const nowTs = Date.now();
-            (appState.transactions || []).forEach(t => { if (!t.updatedAt) t.updatedAt = nowTs; });
-            (appState.recurringTemplates || []).forEach(t => { if (!t.updatedAt) t.updatedAt = nowTs; });
-            (appState.reminders || []).forEach(r => { if (!r.updatedAt) r.updatedAt = nowTs; });
-        }
-
-        function saveState(skipAutoSync = false) {
+        function saveState() {
             try {
-                stampStateItems();
                 localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
-                if (!skipAutoSync && currentUserKey && appState.saveLocationConfig?.autoDriveSync && appState.saveLocationConfig?.driveScriptUrl) {
-                    clearTimeout(autoSyncTimer);
-                    autoSyncTimer = setTimeout(() => {
-                        syncToGoogleDrive(true);
-                    }, 1800);
-                }
             } catch (e) {
                 showToast('Hiba a helyi mentésnél.', 'error');
             }
@@ -2179,9 +2132,6 @@
             } else {
                 showToast(`Üdvözlünk, ${userObj.name}!`, 'success');
             }
-            if (appState.saveLocationConfig?.driveScriptUrl) {
-                syncFromGoogleDrive(true);
-            }
         }
 
         function logoutUser() {
@@ -2248,10 +2198,6 @@
             document.getElementById('saveloc-folder-label').value = cfg.folderLabel || '';
             document.getElementById('saveloc-file-prefix').value = cfg.filePrefix || 'ingatlan_haztartas_pro';
             document.getElementById('saveloc-append-date').checked = cfg.appendDate !== false;
-            const driveUrlEl = document.getElementById('saveloc-drive-url');
-            const autoSyncEl = document.getElementById('saveloc-auto-drive-sync');
-            if (driveUrlEl) driveUrlEl.value = cfg.driveScriptUrl || DEFAULT_GOOGLE_DRIVE_SCRIPT_URL;
-            if (autoSyncEl) autoSyncEl.checked = cfg.autoDriveSync !== false;
 
             document.getElementById('saveloc-folder-label').oninput = refreshSaveLocationPreview;
             document.getElementById('saveloc-file-prefix').oninput = refreshSaveLocationPreview;
@@ -2270,19 +2216,15 @@
         }
 
         function saveLocationSettingsFromModal() {
-            const folderLabel = document.getElementById('saveloc-folder-label').value.trim() || 'Google Drive (Közös mappa)';
+            const folderLabel = document.getElementById('saveloc-folder-label').value.trim() || 'Alapértelmezett letöltési mappa';
             const filePrefix = document.getElementById('saveloc-file-prefix').value.trim() || 'ingatlan_haztartas_pro';
             const appendDate = document.getElementById('saveloc-append-date').checked;
-            const driveScriptUrl = (document.getElementById('saveloc-drive-url')?.value || '').trim() || DEFAULT_GOOGLE_DRIVE_SCRIPT_URL;
-            const autoDriveSync = !!document.getElementById('saveloc-auto-drive-sync')?.checked;
 
             appState.saveLocationConfig = {
                 ...(appState.saveLocationConfig || {}),
                 folderLabel,
                 filePrefix,
-                appendDate,
-                driveScriptUrl,
-                autoDriveSync
+                appendDate
             };
 
             logAudit('ADMIN', 'Mentés helye frissítve', `Cél: ${folderLabel} | Előtag: ${filePrefix}`);
@@ -2821,7 +2763,7 @@
         function toggleReminderDone(remId) {
             const r = appState.reminders.find(x => x.id === remId);
             if (!r) return;
-            r.isDone = !r.isDone; r.updatedAt = Date.now();
+            r.isDone = !r.isDone;
             r.doneBy = r.isDone ? currentUserKey : null;
             if (!r.readBy) r.readBy = [];
             if (currentUserKey && !r.readBy.includes(currentUserKey)) r.readBy.push(currentUserKey);
@@ -2961,7 +2903,7 @@
             const tx = appState.transactions.find(t => t.id === txId);
             if (!tx) return;
 
-            tx.isPaid = !tx.isPaid; tx.updatedAt = Date.now();
+            tx.isPaid = !tx.isPaid;
             tx.paidBy = tx.isPaid ? currentUserKey : null;
             tx.paidAt = tx.isPaid ? toISODate(new Date()) : null;
 
@@ -2979,7 +2921,7 @@
         function quickChangeTransactionGroup(txId, newGroup) {
             const tx = appState.transactions.find(t => t.id === txId);
             if (!tx) return;
-            tx.groupLabel = newGroup; tx.updatedAt = Date.now();
+            tx.groupLabel = newGroup;
             logAudit('EDIT', 'Csoport módosítva', `${tx.partner} új csoportja: ${newGroup}`);
             saveState();
             renderAll();
@@ -3148,7 +3090,7 @@
                     appState.transactions[idx] = {
                         ...appState.transactions[idx],
                         type, isPaid, amount, categoryId, propertyId, billKind, groupLabel, partner, date, colorTag, paymentMethod, note,
-                        paidBy: isPaid ? (appState.transactions[idx].paidBy || currentUserKey) : null, updatedAt: Date.now()
+                        paidBy: isPaid ? (appState.transactions[idx].paidBy || currentUserKey) : null
                     };
                     logAudit('EDIT', 'Tétel módosítva', `${partner} [${propName}] (${formatMoney(amount)})`);
                     showToast('Tétel sikeresen módosítva!', 'success');
@@ -3268,7 +3210,7 @@
                 'Tétel törlése',
                 `Biztosan törlöd ezt a tételt: ${tx.partner || 'Tétel'} (${formatMoney(tx.amount)})? A törlés bekerül a tevékenységnaplóba.`,
                 () => {
-                    appState.deletedIds = appState.deletedIds || {}; appState.deletedIds[txId] = Date.now(); appState.transactions = appState.transactions.filter(t => t.id !== txId);
+                    appState.transactions = appState.transactions.filter(t => t.id !== txId);
                     logAudit('DELETE', 'Tétel törölve', `${tx.partner || 'Tétel'} (${formatMoney(tx.amount)}, dátum: ${tx.date}) törölve lett.`);
                     saveState();
                     renderAll();
@@ -3482,7 +3424,7 @@
             }
             const tpl = appState.recurringTemplates.find(t => t.id === tplId);
             if (!tpl) return;
-            appState.deletedIds = appState.deletedIds || {}; appState.deletedIds[tplId] = Date.now(); appState.recurringTemplates = appState.recurringTemplates.filter(t => t.id !== tplId);
+            appState.recurringTemplates = appState.recurringTemplates.filter(t => t.id !== tplId);
             logAudit('DELETE', 'Sablon törölve', `${tpl.title} (${formatMoney(tpl.amount)}) törölve.`);
             saveState();
             renderAll();
@@ -4764,170 +4706,6 @@
             container.appendChild(toast);
             setTimeout(() => toast.remove(), 3400);
         }
-
-        // =========================================================================
-        // GOOGLE DRIVE SZINKRONIZÁLÁS (APPS SCRIPT WEBHOOK + ÜTKÖZÉSMENTES MERGE)
-        // =========================================================================
-        function mergeCollectionsById(localArr, remoteArr, deletedMap) {
-            const map = new Map();
-            const safeLocal = Array.isArray(localArr) ? localArr : [];
-            const safeRemote = Array.isArray(remoteArr) ? remoteArr : [];
-
-            safeRemote.forEach(item => {
-                if (!item || !item.id) return;
-                const delTs = deletedMap[item.id] || 0;
-                const itemTs = Number(item.updatedAt) || 0;
-                if (delTs > itemTs) return;
-                map.set(item.id, item);
-            });
-
-            safeLocal.forEach(item => {
-                if (!item || !item.id) return;
-                const delTs = deletedMap[item.id] || 0;
-                const itemTs = Number(item.updatedAt) || 0;
-                if (delTs > itemTs) return;
-                const existing = map.get(item.id);
-                if (!existing) {
-                    map.set(item.id, item);
-                } else {
-                    const exTs = Number(existing.updatedAt) || 0;
-                    if (itemTs >= exTs) {
-                        map.set(item.id, item);
-                    }
-                }
-            });
-
-            return Array.from(map.values());
-        }
-
-        function mergeRemoteStateIntoLocal(remoteRaw) {
-            if (!remoteRaw || typeof remoteRaw !== 'object') return false;
-            if (!Array.isArray(remoteRaw.transactions) && !Array.isArray(remoteRaw.recurringTemplates) && !Array.isArray(remoteRaw.reminders)) {
-                return false;
-            }
-
-            const remote = normalizeImportedState(remoteRaw);
-            const mergedDeleted = { ...(remote.deletedIds || {}), ...(appState.deletedIds || {}) };
-
-            appState.transactions = mergeCollectionsById(appState.transactions, remote.transactions, mergedDeleted);
-            appState.recurringTemplates = mergeCollectionsById(appState.recurringTemplates, remote.recurringTemplates, mergedDeleted);
-            appState.reminders = mergeCollectionsById(appState.reminders, remote.reminders, mergedDeleted);
-            appState.deletedIds = mergedDeleted;
-
-            const auditMap = new Map();
-            [...(remote.auditLog || []), ...(appState.auditLog || [])].forEach(a => {
-                if (a && a.id) auditMap.set(a.id, a);
-            });
-            appState.auditLog = Array.from(auditMap.values())
-                .sort((a, b) => String(b.timestamp || '').localeCompare(String(a.timestamp || '')))
-                .slice(0, 500);
-
-            if (Array.isArray(remote.properties) && remote.properties.length > 0 && appState.transactions.length === 0) {
-                appState.properties = remote.properties;
-            }
-            const groupSet = new Set([...(remote.customGroups || []), ...(appState.customGroups || [])]);
-            appState.customGroups = Array.from(groupSet);
-
-            appState.monthlyPurchaseLimits = { ...(remote.monthlyPurchaseLimits || {}), ...(appState.monthlyPurchaseLimits || {}) };
-            appState.monthlySavings = { ...(remote.monthlySavings || {}), ...(appState.monthlySavings || {}) };
-            return true;
-        }
-
-        async function syncFromGoogleDrive(silent = false) {
-            const url = (appState.saveLocationConfig?.driveScriptUrl || DEFAULT_GOOGLE_DRIVE_SCRIPT_URL || '').trim();
-            if (!url) {
-                if (!silent) showToast('Nincs megadva Google Drive Script URL!', 'error');
-                return;
-            }
-
-            const btn = document.getElementById('btn-drive-sync-pull');
-            const origText = btn ? btn.innerHTML : '';
-            if (btn && !silent) btn.innerHTML = '<span>⏳ Betöltés...</span>';
-
-            try {
-                const resp = await fetch(url, { method: 'GET', cache: 'no-store' });
-                if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-                const data = await resp.json();
-
-                const merged = mergeRemoteStateIntoLocal(data);
-                const nowStr = new Date().toLocaleTimeString('hu-HU', { hour: '2-digit', minute: '2-digit' });
-                appState.saveLocationConfig.lastDriveSyncAt = nowStr;
-                appState.saveLocationConfig.lastLoadSource = `Google Drive (${nowStr})`;
-
-                if (merged) {
-                    saveState(true);
-                    populateAllSelects();
-                    updateLastBackupLabel();
-                    renderAll();
-                    if (!silent) showToast('☁️ Google Drive adatok betöltve és összefésülve!', 'success');
-                } else {
-                    updateLastBackupLabel();
-                    if (!silent) showToast('☁️ A Google Drive fájl még üres – mentsd fel a jelenlegi adatokat a Drive Mentés gombbal!', 'info');
-                }
-            } catch (err) {
-                console.error('Drive GET hiba:', err);
-                if (!silent) showToast('Nem sikerült elérni a Google Drive-ot. Ellenőrizd a netkapcsolatot és a jogosultságot!', 'error');
-            } finally {
-                if (btn && !silent) btn.innerHTML = origText;
-            }
-        }
-
-        async function syncToGoogleDrive(silent = false) {
-            if (!hasPermission('canBackup')) {
-                if (!silent) showToast('Nincs jogosultságod a Drive mentéshez!', 'error');
-                return;
-            }
-            const url = (appState.saveLocationConfig?.driveScriptUrl || DEFAULT_GOOGLE_DRIVE_SCRIPT_URL || '').trim();
-            if (!url) {
-                if (!silent) showToast('Nincs megadva Google Drive Script URL!', 'error');
-                return;
-            }
-
-            const btn = document.getElementById('btn-drive-sync-push');
-            const origText = btn ? btn.innerHTML : '';
-            if (btn && !silent) btn.innerHTML = '<span>⏳ Mentés Drive-ra...</span>';
-
-            try {
-                try {
-                    const preResp = await fetch(url, { method: 'GET', cache: 'no-store' });
-                    if (preResp.ok) {
-                        const remoteData = await preResp.json();
-                        mergeRemoteStateIntoLocal(remoteData);
-                    }
-                } catch (preErr) {}
-
-                stampStateItems();
-                const nowStr = new Date().toLocaleTimeString('hu-HU', { hour: '2-digit', minute: '2-digit' });
-                appState.lastBackupAt = toISODate(new Date());
-                appState.saveLocationConfig.lastDriveSyncAt = nowStr;
-                appState.saveLocationConfig.lastLoadSource = `Google Drive (${nowStr})`;
-
-                const payload = JSON.stringify(appState);
-
-                await fetch(url, {
-                    method: 'POST',
-                    mode: 'no-cors',
-                    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-                    body: payload
-                });
-
-                if (!silent) {
-                    logAudit('ADMIN', 'Google Drive mentés', `Sikeres szinkronizálás a közös Drive mappába (${nowStr}).`);
-                }
-                saveState(true);
-                updateLastBackupLabel();
-                if (!silent) {
-                    renderAll();
-                    showToast('☁️ Sikeresen mentve a Google Drive mappába!', 'success');
-                }
-            } catch (err) {
-                console.error('Drive POST hiba:', err);
-                if (!silent) showToast('Hiba a Google Drive mentés során! Ellenőrizd az internetkapcsolatot.', 'error');
-            } finally {
-                if (btn && !silent) btn.innerHTML = origText;
-            }
-        }
-
     </script>
 </body>
 </html>
