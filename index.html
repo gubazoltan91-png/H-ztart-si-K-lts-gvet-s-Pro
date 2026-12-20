@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Háztartási Költségvetés &amp; Rezsi Pro</title>
+    <title>Háztartási Költségvetés &amp; Rezsi Pro v3.4</title>
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
     <!-- Tesseract.js OCR (Magyar + Angol szövegfelismeréshez) -->
@@ -242,6 +242,109 @@
                 background-color: #F1F5F9 !important;
             }
         }
+    
+        .chart-tooltip {
+            position: fixed;
+            z-index: 60;
+            pointer-events: none;
+            background: var(--bg-card);
+            color: var(--text-main);
+            border: 1px solid var(--accent);
+            border-radius: 10px;
+            padding: 7px 10px;
+            font-size: 11px;
+            font-family: 'JetBrains Mono', monospace;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.45);
+            display: none;
+            max-width: 260px;
+        }
+        .heatmap-cell {
+            transition: transform 0.12s ease, border-color 0.12s ease;
+        }
+        .heatmap-cell:hover {
+            transform: scale(1.05);
+            border-color: var(--accent) !important;
+        }
+
+    
+        @media print {
+            body::before {
+                content: "Háztartási Költségvetés & Rezsi Pro v3.4 — Nyomtatott jelentés";
+                display: block;
+                font-size: 13px;
+                font-weight: 700;
+                margin-bottom: 10px;
+                padding-bottom: 6px;
+                border-bottom: 1px solid #cbd5e1;
+                color: #0f172a;
+            }
+        }
+
+        /* ===================================================================== */
+        /* RESZPONZÍV NÉZETKAPCSOLÓ (AUTO, MOBIL, PC 1080x768, PC, 3440, TELJES) */
+        /* ===================================================================== */
+        :root { --hk-max-w: 80rem; }
+        html[data-hk-resolved="mobile"]  { --hk-max-w: 480px; }
+        html[data-hk-resolved="pc-1080"] { --hk-max-w: 1080px; }
+        html[data-hk-resolved="pc"]      { --hk-max-w: 1440px; }
+        html[data-hk-resolved="uw"]      { --hk-max-w: 3200px; }
+        html[data-hk-resolved="full"]    { --hk-max-w: 100%; }
+
+        .max-w-7xl { max-width: var(--hk-max-w) !important; transition: max-width 0.2s ease; }
+
+        html[data-hk-resolved="uw"] #view-overview > section.grid {
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)) !important;
+        }
+        html[data-hk-resolved="mobile"] #property-tabs-container,
+        html[data-hk-resolved="mobile"] #month-tabs-container {
+            gap: 0.25rem;
+        }
+        .hk-layout-bar {
+            display: inline-flex;
+            align-items: center;
+            gap: 2px;
+            padding: 2px;
+            border-radius: 10px;
+            border: 1px solid var(--border-color);
+            background: var(--bg-main);
+            overflow-x: auto;
+            max-width: 100%;
+        }
+        .hk-layout-btn {
+            border: 0;
+            background: transparent;
+            color: var(--text-muted);
+            padding: 5px 8px;
+            border-radius: 7px;
+            font-size: 11px;
+            font-weight: 700;
+            white-space: nowrap;
+            cursor: pointer;
+        }
+        .hk-layout-btn[aria-pressed="true"] {
+            background: var(--accent);
+            color: var(--accent-text, #061322);
+        }
+        .hk-scroll-strip {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            min-width: 0;
+            flex: 1 1 auto;
+        }
+        .hk-arrow-btn {
+            flex: 0 0 auto;
+            width: 28px;
+            height: 28px;
+            border-radius: 8px;
+            border: 1px solid var(--border-color);
+            background: var(--bg-main);
+            color: var(--text-main);
+            font-size: 11px;
+            cursor: pointer;
+        }
+        .hk-arrow-btn:disabled { opacity: 0.35; cursor: default; }
+
     </style>
 </head>
 <body class="min-h-screen flex flex-col antialiased selection:bg-theme-accent selection:text-theme-accentText pb-24 sm:pb-10">
@@ -262,6 +365,7 @@
 
     <!-- Értesítési sáv (Toast) -->
     <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+    <div id="chart-tooltip" class="chart-tooltip"></div>
 
     <!-- ========================================================================= -->
     <!-- BELÉPÉSI KÉPERNYŐ (ZOLI ADMIN & PATTI FELHASZNÁLÓ PIN KÓD)                -->
@@ -502,18 +606,53 @@
                     </div>
                     <div>
                         <label class="block text-xs font-medium text-theme-muted mb-1">Fizetési mód</label>
-                        <select id="modal-payment" class="w-full bg-theme-bg border border-theme-border focus:border-theme-accent rounded-xl px-3.5 py-2.5 text-xs text-theme-text focus:outline-none">
-                            <option value="CARD">Bankkártya</option>
-                            <option value="TRANSFER">Átutalás / Csoportos</option>
-                            <option value="CASH">Készpénz / Postai csekk</option>
-                            <option value="SZEP">SZÉP-kártya</option>
+                        <select id="modal-payment" onchange="onPaymentMethodChange('modal')" class="w-full bg-theme-bg border border-theme-border focus:border-theme-accent rounded-xl px-3.5 py-2.5 text-xs text-theme-text focus:outline-none">
+                            <option value="CARD">💳 Bankkártya</option>
+                            <option value="DIRECT_DEBIT">🔄 Csoportos beszedés (kártya/számla)</option>
+                            <option value="TRANSFER">🏦 Átutalás</option>
+                            <option value="CASH">💵 Készpénz / Postai csekk</option>
+                            <option value="SZEP">🎫 SZÉP-kártya</option>
                         </select>
                     </div>
+                </div>
+
+                <div id="modal-card-wrapper">
+                    <label class="block text-xs font-medium text-theme-muted mb-1">💳 Melyik bankkártyáról / számláról vonja?</label>
+                    <select id="modal-payment-card" class="w-full bg-theme-bg border border-theme-border focus:border-theme-accent rounded-xl px-3.5 py-2.5 text-xs font-semibold text-theme-accent focus:outline-none"></select>
                 </div>
 
                 <div>
                     <input type="text" id="modal-note" placeholder="Megjegyzés, szerződésszám vagy részletek..."
                         class="w-full bg-theme-bg border border-theme-border focus:border-theme-accent rounded-xl px-3.5 py-2 text-xs text-theme-text focus:outline-none">
+                </div>
+
+                <div id="modal-recurring-wrapper" class="bg-theme-bg/90 border border-theme-accent/35 rounded-xl p-3 space-y-2.5">
+                    <label class="flex items-center justify-between gap-2 cursor-pointer">
+                        <span class="text-xs font-bold text-theme-accent flex items-center gap-1.5">
+                            <span>🔁 Havi ismétlődés beállítása (pl. hitel, rezsi)</span>
+                        </span>
+                        <input type="checkbox" id="modal-is-recurring" onchange="toggleModalRecurringFields()" class="w-4 h-4 accent-theme-accent">
+                    </label>
+                    <div id="modal-recurring-fields" class="hidden space-y-2.5 pt-1 border-t border-theme-border/60">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            <div>
+                                <label class="block text-[11px] font-medium text-theme-muted mb-1">Meddig fizetem (utolsó dátum) *</label>
+                                <input type="date" id="modal-recurring-until"
+                                    class="w-full bg-theme-card border border-theme-border focus:border-theme-accent rounded-xl px-3 py-2 text-xs font-mono text-theme-text focus:outline-none">
+                            </div>
+                            <div>
+                                <label class="block text-[11px] font-medium text-theme-muted mb-1">Ismétlődés gyakorisága</label>
+                                <select id="modal-recurring-freq" class="w-full bg-theme-card border border-theme-border rounded-xl px-3 py-2 text-xs text-theme-text focus:outline-none">
+                                    <option value="MONTHLY">Havonta (minden hónapban)</option>
+                                </select>
+                            </div>
+                        </div>
+                        <label class="flex items-center gap-2 text-[11px] text-theme-text cursor-pointer">
+                            <input type="checkbox" id="modal-recurring-calendar" checked class="w-3.5 h-3.5 accent-theme-accent">
+                            <span>📅 Kerüljön be a Kalendáriumba is (esedékességi tételek + emlékeztetők)</span>
+                        </label>
+                        <p id="modal-recurring-preview" class="text-[11px] font-mono text-theme-muted"></p>
+                    </div>
                 </div>
 
                 <div class="flex justify-end gap-2.5 pt-2">
@@ -760,6 +899,11 @@
                     <span>📷 Fotó / Csekk Olvasó</span>
                 </button>
 
+                <button type="button" id="nav-tab-stats" onclick="switchMainTab('stats')"
+                    class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap flex items-center gap-1.5 text-theme-muted hover:text-theme-text bg-theme-card/60 border border-theme-border">
+                    <span>📈 Statisztika &amp; Hőtérkép</span>
+                </button>
+
                 <button type="button" id="nav-tab-audit" onclick="switchMainTab('audit')"
                     class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap flex items-center gap-1.5 text-theme-muted hover:text-theme-text bg-theme-card/60 border border-theme-border">
                     <span>🕵️ Tevékenységnapló</span>
@@ -769,6 +913,18 @@
                     class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap flex items-center gap-1.5 text-theme-accent bg-theme-accent/10 border border-theme-accent/40">
                     <span>⚙️ Beállítások (Admin)</span>
                 </button>
+            </div>
+        </div>
+    
+        <div class="max-w-7xl mx-auto px-3.5 sm:px-6 pb-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span class="text-theme-muted">Nézetméret: <strong id="hk-layout-label" class="text-theme-accent">Auto</strong></span>
+            <div class="hk-layout-bar" role="group" aria-label="Nézetkapcsoló">
+                <button type="button" class="hk-layout-btn" data-hk-layout="auto" aria-pressed="true">Auto</button>
+                <button type="button" class="hk-layout-btn" data-hk-layout="mobile" aria-pressed="false">Mobil</button>
+                <button type="button" class="hk-layout-btn" data-hk-layout="pc-1080" aria-pressed="false">PC 1080×768</button>
+                <button type="button" class="hk-layout-btn" data-hk-layout="pc" aria-pressed="false">PC Általános</button>
+                <button type="button" class="hk-layout-btn" data-hk-layout="uw" aria-pressed="false">3440×1440</button>
+                <button type="button" class="hk-layout-btn" data-hk-layout="full" aria-pressed="false">Teljes</button>
             </div>
         </div>
     </header>
@@ -781,7 +937,7 @@
             <div class="flex items-center gap-2 shrink-0 px-1">
                 <span class="text-xs font-bold text-theme-muted uppercase tracking-wider">Ingatlan nézet:</span>
             </div>
-            <div id="property-tabs-container" class="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0"></div>
+            <div class="hk-scroll-strip"><button type="button" class="hk-arrow-btn" data-hk-scroll-target="property-tabs-container" data-hk-dir="-1" aria-label="Ingatlan fülek balra">◀</button><div id="property-tabs-container" class="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 flex-1 min-w-0"></div><button type="button" class="hk-arrow-btn" data-hk-scroll-target="property-tabs-container" data-hk-dir="1" aria-label="Ingatlan fülek jobbra">▶</button></div>
         </section>
 
         <section class="bg-theme-card border border-theme-border rounded-2xl p-2.5 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
@@ -796,7 +952,7 @@
                 </button>
             </div>
 
-            <div id="month-tabs-container" class="flex items-center gap-1.5 overflow-x-auto pb-1 lg:pb-0"></div>
+            <div class="hk-scroll-strip"><button type="button" class="hk-arrow-btn" data-hk-scroll-target="month-tabs-container" data-hk-dir="-1" aria-label="Hónap fülek balra">◀</button><div id="month-tabs-container" class="flex items-center gap-1.5 overflow-x-auto pb-1 lg:pb-0 flex-1 min-w-0"></div><button type="button" class="hk-arrow-btn" data-hk-scroll-target="month-tabs-container" data-hk-dir="1" aria-label="Hónap fülek jobbra">▶</button></div>
         </section>
     </div>
 
@@ -887,6 +1043,10 @@
                         <span class="text-theme-muted">Felhasznált vásárlás/kiadás: <strong id="purchase-limit-spent-text" class="text-theme-text">0 Ft</strong></span>
                         <span class="text-theme-muted">Havi keret: <strong id="purchase-limit-max-text" class="text-theme-accent">0 Ft</strong></span>
                         <span class="text-theme-muted">Maradt: <strong id="purchase-limit-rem-text" class="text-theme-green">0 Ft</strong></span>
+                    </div>
+                    <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-theme-muted pt-1 border-t border-theme-border/50">
+                        <span>⏱️ Hónap tempó (burn rate): <strong id="purchase-burn-rate-text" class="text-theme-accent">—</strong></span>
+                        <span id="sync-meta-timestamp" class="text-[10px] text-theme-muted">Helyi/Felhő: —</span>
                     </div>
                     <p id="purchase-limit-alert-text" class="hidden text-xs font-semibold text-theme-red"></p>
                 </div>
@@ -1012,9 +1172,45 @@
                                 </div>
                             </div>
 
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                <div>
+                                    <label class="block text-xs text-theme-muted mb-1">Fizetési mód</label>
+                                    <select id="inline-payment" onchange="onPaymentMethodChange('inline')" class="w-full bg-theme-bg border border-theme-border focus:border-theme-accent rounded-xl px-3 py-2 text-xs text-theme-text focus:outline-none">
+                                        <option value="CARD">💳 Bankkártya</option>
+                                        <option value="DIRECT_DEBIT">🔄 Csoportos beszedés</option>
+                                        <option value="TRANSFER">🏦 Átutalás</option>
+                                        <option value="CASH">💵 Készpénz / Csekk</option>
+                                        <option value="SZEP">🎫 SZÉP-kártya</option>
+                                    </select>
+                                </div>
+                                <div id="inline-card-wrapper">
+                                    <label class="block text-xs text-theme-muted mb-1">Melyik kártyáról / számláról?</label>
+                                    <select id="inline-payment-card" class="w-full bg-theme-bg border border-theme-border focus:border-theme-accent rounded-xl px-3 py-2 text-xs font-semibold text-theme-accent focus:outline-none"></select>
+                                </div>
+                            </div>
+
                             <div>
                                 <input type="text" id="inline-partner" placeholder="Bolt / Szolgáltató / Megnevezés (pl. MVM, Iskola ebéd)"
                                     class="w-full bg-theme-bg border border-theme-border focus:border-theme-accent rounded-xl px-3 py-2 text-xs text-theme-text focus:outline-none">
+                            </div>
+
+                            <div class="bg-theme-bg/90 border border-theme-accent/35 rounded-xl p-2.5 space-y-2">
+                                <label class="flex items-center justify-between gap-2 cursor-pointer">
+                                    <span class="text-xs font-bold text-theme-accent">🔁 Havi ismétlődés (pl. hitel / rezsi)</span>
+                                    <input type="checkbox" id="inline-is-recurring" onchange="toggleInlineRecurringFields()" class="w-4 h-4 accent-theme-accent">
+                                </label>
+                                <div id="inline-recurring-fields" class="hidden space-y-2 pt-1 border-t border-theme-border/60">
+                                    <div>
+                                        <label class="block text-[11px] text-theme-muted mb-1">Meddig fizetem (utolsó dátum) *</label>
+                                        <input type="date" id="inline-recurring-until"
+                                            class="w-full bg-theme-card border border-theme-border focus:border-theme-accent rounded-xl px-3 py-1.5 text-xs font-mono text-theme-text focus:outline-none">
+                                    </div>
+                                    <label class="flex items-center gap-2 text-[11px] text-theme-text cursor-pointer">
+                                        <input type="checkbox" id="inline-recurring-calendar" checked class="w-3.5 h-3.5 accent-theme-accent">
+                                        <span>📅 Bekerül a Kalendáriumba is</span>
+                                    </label>
+                                    <p id="inline-recurring-preview" class="text-[11px] font-mono text-theme-muted"></p>
+                                </div>
                             </div>
 
                             <button type="submit" id="inline-submit-btn"
@@ -1140,6 +1336,11 @@
                             <option value="ALL">Minden csoport</option>
                         </select>
                     </div>
+                    <div class="sm:col-span-2 lg:col-span-6">
+                        <select id="filter-payment-card" onchange="renderJournalOnly()" class="w-full sm:w-auto min-w-[240px] bg-theme-card border border-theme-border rounded-xl px-3 py-2 text-xs font-semibold text-theme-accent focus:outline-none">
+                            <option value="ALL">💳 Minden bankkártya / fizetési mód</option>
+                        </select>
+                    </div>
                 </div>
 
                 <div class="overflow-x-auto">
@@ -1253,6 +1454,22 @@
                             <select id="tpl-category" class="w-full bg-theme-bg border border-theme-border rounded-xl px-3 py-2 text-xs text-theme-text focus:outline-none"></select>
                         </div>
 
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            <div>
+                                <label class="block text-xs text-theme-muted mb-1">Fizetési mód / Levonás</label>
+                                <select id="tpl-payment" onchange="onPaymentMethodChange('tpl')" class="w-full bg-theme-bg border border-theme-border rounded-xl px-3 py-2 text-xs text-theme-text focus:outline-none">
+                                    <option value="DIRECT_DEBIT">🔄 Csoportos beszedés</option>
+                                    <option value="CARD">💳 Bankkártyás levonás</option>
+                                    <option value="TRANSFER">🏦 Átutalás</option>
+                                    <option value="CASH">💵 Csekk / Készpénz</option>
+                                </select>
+                            </div>
+                            <div id="tpl-card-wrapper">
+                                <label class="block text-xs text-theme-muted mb-1">Melyik kártyáról vonja?</label>
+                                <select id="tpl-payment-card" class="w-full bg-theme-bg border border-theme-border rounded-xl px-3 py-2 text-xs font-semibold text-theme-accent focus:outline-none"></select>
+                            </div>
+                        </div>
+
                         <div>
                             <label class="block text-xs text-theme-muted mb-1">Színjelölés</label>
                             <div id="tpl-color-swatches" class="flex items-center gap-2 bg-theme-bg border border-theme-border rounded-xl px-3 py-2"></div>
@@ -1352,6 +1569,7 @@
                         <select id="rem-filter-box" onchange="renderRemindersView()" class="bg-theme-bg border border-theme-border rounded-xl px-3 py-2 text-xs text-theme-text">
                             <option value="INBOX">📥 Nekem érkező + Közös</option>
                             <option value="SENT">📤 Általam küldött</option>
+                            <option value="DELETED_ALERTS">⚠️ Törölt / Nem készült el jelzések</option>
                             <option value="ALL">📋 Összes emlékeztető</option>
                         </select>
                         <button type="button" onclick="openReminderModal()" class="px-4 py-2 rounded-xl bg-theme-accent text-theme-accentText text-xs font-bold shadow">
@@ -1511,6 +1729,49 @@
             </section>
         </div>
 
+
+        <!-- 5B. NÉZET: VIZUÁLIS STATISZTIKA, 12 HÓNAPOS ÖSSZEHASONLÍTÁS & HŐTÉRKÉP -->
+        <div id="view-stats" class="hidden space-y-5">
+            <section class="bg-theme-card border border-theme-border rounded-2xl p-5 space-y-4">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-theme-border pb-3">
+                    <div>
+                        <h2 class="text-base sm:text-lg font-bold text-theme-text">📈 12 Hónapos Bevétel / Kiadás / Megtakarítás Összehasonlítás</h2>
+                        <p class="text-xs text-theme-muted">Éves szezonalitás, megtakarítási sáv és halmozott egyenleg-görbe</p>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <button type="button" id="stats-mode-bars" onclick="setStatsChartMode('BARS')" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-theme-accent text-theme-accentText">Oszlop + Megtakarítás</button>
+                        <button type="button" id="stats-mode-cum" onclick="setStatsChartMode('CUMULATIVE')" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-theme-bg text-theme-muted border border-theme-border">Halmozott egyenleg</button>
+                    </div>
+                </div>
+                <div id="annual-comparison-chart" class="w-full h-64 bg-theme-bg/60 rounded-xl border border-theme-border/70 p-3 flex items-center justify-center"></div>
+            </section>
+
+            <section class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                <div class="lg:col-span-7 bg-theme-card border border-theme-border rounded-2xl p-5 space-y-3">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <h3 class="text-base font-bold text-theme-text">🔥 Ingatlan × Hónap Hőtérkép</h3>
+                            <p class="text-xs text-theme-muted">Kattints bármelyik cellára az adott ingatlan és hónap megnyitásához</p>
+                        </div>
+                        <select id="heatmap-metric-select" onchange="renderStatsView()" class="bg-theme-bg border border-theme-border rounded-xl px-3 py-1.5 text-xs text-theme-text">
+                            <option value="EXPENSE">Összes kiadás</option>
+                            <option value="UNPAID">Fizetetlen számlák</option>
+                            <option value="PAID">Kifizetett kiadás</option>
+                        </select>
+                    </div>
+                    <div id="property-heatmap-container" class="overflow-x-auto"></div>
+                </div>
+
+                <div class="lg:col-span-5 bg-theme-card border border-theme-border rounded-2xl p-5 space-y-3">
+                    <div>
+                        <h3 class="text-base font-bold text-theme-text">💳 Bankkártya &amp; Fizetési Mód Forgalom</h3>
+                        <p class="text-xs text-theme-muted">Kiválasztott időszak bontása kártyánként és fizetési módonként</p>
+                    </div>
+                    <div id="payment-card-stats-container" class="space-y-2.5"></div>
+                </div>
+            </section>
+        </div>
+
         <!-- 7. NÉZET: ADMIN BEÁLLÍTÁSOK FÜL (CSAK ZOLI ADMIN SZÁMÁRA) -->
         <div id="view-settings" class="hidden space-y-6">
             <section class="bg-theme-card border border-theme-accent/40 rounded-2xl p-5 sm:p-6 space-y-6">
@@ -1579,6 +1840,11 @@
                             <label class="flex items-center justify-between p-2.5 rounded-xl bg-theme-card border border-theme-border cursor-pointer">
                                 <span class="text-xs font-medium text-theme-text">Teljes bevételek összegének láthatósága a felhasználónak</span>
                                 <input type="checkbox" id="perm-user-see-income" class="w-4 h-4 accent-theme-accent">
+                            </label>
+
+                            <label class="flex items-center justify-between p-2.5 rounded-xl bg-theme-card border border-theme-accent/40 cursor-pointer">
+                                <span class="text-xs font-bold text-theme-accent">🕵️ Tevékenységnapló (Audit Log) láthatósága Patti számára</span>
+                                <input type="checkbox" id="perm-patti-audit" class="w-4 h-4 accent-theme-accent">
                             </label>
                         </div>
 
@@ -1719,6 +1985,26 @@
                         </div>
                         <div id="admin-groups-list" class="flex flex-wrap gap-1.5"></div>
                     </div>
+
+                    <div class="lg:col-span-2 bg-theme-bg border border-theme-accent/40 rounded-2xl p-4 space-y-3">
+                        <div>
+                            <h3 class="text-sm font-bold text-theme-accent">💳 Bankkártyák &amp; Számlák Kezelése (Fizetési módok &amp; Csoportos beszedés)</h3>
+                            <p class="text-xs text-theme-muted">Adj hozzá több bankkártyát vagy számlát – ezeket választhatod ki fizetésnél és a csoportos beszedéseknél is.</p>
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                            <input type="text" id="admin-new-card-name" placeholder="Kártya / Számla neve (pl. Zoli OTP Mastercard, Revolut)"
+                                class="sm:col-span-5 bg-theme-card border border-theme-border rounded-xl px-3 py-2 text-xs text-theme-text">
+                            <input type="text" id="admin-new-card-last4" maxlength="4" inputmode="numeric" placeholder="Utolsó 4 számjegy (opc.)"
+                                class="sm:col-span-3 bg-theme-card border border-theme-border rounded-xl px-3 py-2 text-xs font-mono text-theme-text">
+                            <select id="admin-new-card-owner" class="sm:col-span-2 bg-theme-card border border-theme-border rounded-xl px-3 py-2 text-xs text-theme-text">
+                                <option value="Zoli">👑 Zoli</option>
+                                <option value="Patti">👤 Patti</option>
+                                <option value="Közös">👥 Közös</option>
+                            </select>
+                            <button type="button" onclick="adminAddPaymentCard()" class="sm:col-span-2 px-3.5 py-2 rounded-xl bg-theme-accent text-theme-accentText text-xs font-bold">+ Kártya</button>
+                        </div>
+                        <div id="admin-cards-list" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5"></div>
+                    </div>
                 </div>
             </section>
         </div>
@@ -1790,6 +2076,35 @@
             return item;
         }
 
+        async function hashPinValue(pin) {
+            const raw = String(pin || '').trim();
+            if (!raw) return '';
+            if (raw.startsWith('sha256:')) return raw;
+            if (window.crypto && window.crypto.subtle) {
+                const buf = await window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(raw));
+                const hex = Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+                return 'sha256:' + hex;
+            }
+            return raw;
+        }
+
+        async function verifyAndUpgradeUserPin(userObj, enteredPin) {
+            if (!userObj) return false;
+            const clean = String(enteredPin || '').trim();
+            const stored = String(userObj.pin || '').trim();
+            if (!stored) return false;
+            if (stored.startsWith('sha256:')) {
+                const hashed = await hashPinValue(clean);
+                return hashed === stored;
+            }
+            if (clean === stored) {
+                userObj.pin = await hashPinValue(clean);
+                saveState();
+                return true;
+            }
+            return false;
+        }
+
         function recordDeletedEntity(bucketName, id) {
             if (!id) return;
             appState.tombstones = appState.tombstones || {};
@@ -1842,16 +2157,20 @@
                 ...(Array.isArray(loc.customGroups) ? loc.customGroups : [])
             ]));
 
+            const mergedCatTombs = { ...(remTombs.categories || {}), ...(loc.tombstones?.categories || {}) };
             const catMap = new Map();
             (Array.isArray(rem.categories) ? rem.categories : []).forEach(c => {
-                if (c && c.id) catMap.set(c.id, { ...c });
+                if (c && c.id && !mergedCatTombs[c.id]) catMap.set(c.id, { ...c });
             });
             (Array.isArray(loc.categories) ? loc.categories : []).forEach(c => {
-                if (c && c.id) {
+                if (c && c.id && !mergedCatTombs[c.id]) {
                     const prev = catMap.get(c.id) || {};
                     catMap.set(c.id, { ...prev, ...c });
                 }
             });
+            if (catMap.size === 0) {
+                catMap.set('cat_other', { id: 'cat_other', name: 'Egyéb kiadás', icon: '📦', budget: 30000, color: '#848E9C' });
+            }
 
             const propMap = new Map();
             (Array.isArray(rem.properties) ? rem.properties : []).forEach(p => {
@@ -1864,10 +2183,23 @@
                 }
             });
 
+            const mergedCardTombs = { ...(remTombs.paymentCards || {}), ...(loc.tombstones?.paymentCards || {}) };
+            const cardMap = new Map();
+            (Array.isArray(rem.paymentCards) ? rem.paymentCards : []).forEach(c => {
+                if (c && c.id && !mergedCardTombs[c.id]) cardMap.set(c.id, { ...c });
+            });
+            (Array.isArray(loc.paymentCards) ? loc.paymentCards : []).forEach(c => {
+                if (c && c.id && !mergedCardTombs[c.id]) {
+                    const prev = cardMap.get(c.id) || {};
+                    cardMap.set(c.id, { ...prev, ...c });
+                }
+            });
+
             return {
                 ...rem,
                 ...loc,
                 properties: Array.from(propMap.values()),
+                paymentCards: cardMap.size > 0 ? Array.from(cardMap.values()) : JSON.parse(JSON.stringify(DEFAULT_PAYMENT_CARDS)),
                 customGroups: mergedGroups,
                 categories: Array.from(catMap.values()),
                 transactions: mergeListWithTombstones(loc.transactions, rem.transactions, 'transactions', remTombs),
@@ -1886,7 +2218,9 @@
                     transactions: { ...(remTombs.transactions || {}), ...(loc.tombstones?.transactions || {}) },
                     recurringTemplates: { ...(remTombs.recurringTemplates || {}), ...(loc.tombstones?.recurringTemplates || {}) },
                     reminders: { ...(remTombs.reminders || {}), ...(loc.tombstones?.reminders || {}) },
-                    auditLog: { ...(remTombs.auditLog || {}), ...(loc.tombstones?.auditLog || {}) }
+                    auditLog: { ...(remTombs.auditLog || {}), ...(loc.tombstones?.auditLog || {}) },
+                    categories: mergedCatTombs,
+                    paymentCards: mergedCardTombs
                 },
                 updatedAt: Math.max(Number(localState?.updatedAt) || 0, Number(remoteState?.updatedAt) || 0, Date.now()),
                 updatedBy: currentUserKey || localState?.updatedBy || remoteState?.updatedBy || 'Zoli'
@@ -2007,6 +2341,12 @@
             'Egyéb'
         ];
 
+        const DEFAULT_PAYMENT_CARDS = [
+            { id: 'card_zoli_main', name: 'Zoli Főkártya / Számla', last4: '1234', owner: 'Zoli', color: '#F0B90B' },
+            { id: 'card_patti_main', name: 'Patti Bankkártya', last4: '5678', owner: 'Patti', color: '#EC4899' },
+            { id: 'card_joint_revolut', name: 'Közös / Revolut kártya', last4: '9012', owner: 'Közös', color: '#38BDF8' }
+        ];
+
         const BILL_KIND_META = {
             UTILITY: { label: 'Rezsi', icon: '⚡', badgeClass: 'bg-amber-500/15 text-amber-400 border-amber-500/30' },
             BILL: { label: 'Számla', icon: '📄', badgeClass: 'bg-purple-500/15 text-purple-300 border-purple-500/30' },
@@ -2057,8 +2397,10 @@
                 canEdit: true,
                 canManageTemplates: true,
                 canEditBudgets: false,
-                canBackup: true
+                canBackup: true,
+                canViewAuditLog: false
             },
+            paymentCards: JSON.parse(JSON.stringify(DEFAULT_PAYMENT_CARDS)),
             properties: JSON.parse(JSON.stringify(DEFAULT_PROPERTIES)),
             customGroups: [...DEFAULT_GROUPS],
             categories: JSON.parse(JSON.stringify(DEFAULT_CATEGORIES)),
@@ -2134,8 +2476,10 @@
                     canEdit: true,
                     canManageTemplates: true,
                     canEditBudgets: false,
-                    canBackup: true
+                    canBackup: true,
+                    canViewAuditLog: false
                 },
+                paymentCards: JSON.parse(JSON.stringify(DEFAULT_PAYMENT_CARDS)),
                 properties: JSON.parse(JSON.stringify(DEFAULT_PROPERTIES)),
                 customGroups: [...DEFAULT_GROUPS],
                 categories: JSON.parse(JSON.stringify(DEFAULT_CATEGORIES)),
@@ -2191,6 +2535,7 @@
                     ...base.pattiPermissions,
                     ...(parsed.pattiPermissions || {})
                 },
+                paymentCards: Array.isArray(parsed.paymentCards) && parsed.paymentCards.length > 0 ? parsed.paymentCards : base.paymentCards,
                 properties: Array.isArray(parsed.properties) && parsed.properties.length > 0 ? parsed.properties : base.properties,
                 customGroups: Array.isArray(parsed.customGroups) && parsed.customGroups.length > 0 ? parsed.customGroups : base.customGroups,
                 categories: Array.isArray(parsed.categories) && parsed.categories.length > 0 ? parsed.categories : base.categories,
@@ -2198,7 +2543,7 @@
                 recurringTemplates: Array.isArray(parsed.recurringTemplates) ? parsed.recurringTemplates : [],
                 reminders: Array.isArray(parsed.reminders) ? parsed.reminders : [],
                 auditLog: Array.isArray(parsed.auditLog) ? parsed.auditLog : [],
-                tombstones: (parsed.tombstones && typeof parsed.tombstones === 'object') ? parsed.tombstones : { transactions: {}, recurringTemplates: {}, reminders: {}, auditLog: {} }
+                tombstones: (parsed.tombstones && typeof parsed.tombstones === 'object') ? parsed.tombstones : { transactions: {}, recurringTemplates: {}, reminders: {}, auditLog: {}, categories: {}, paymentCards: {}, properties: {} }
             };
         }
 
@@ -2421,11 +2766,21 @@
             document.getElementById('active-user-badge').textContent = `${userObj.badge} ${userObj.name} (${userObj.role === 'ADMIN' ? 'Admin' : 'Felhasználó'})`;
 
             const settingsTabBtn = document.getElementById('nav-tab-settings');
+            const auditTabBtn = document.getElementById('nav-tab-audit');
             if (userObj.role === 'ADMIN') {
                 settingsTabBtn.classList.remove('hidden');
+                if (auditTabBtn) auditTabBtn.classList.remove('hidden');
             } else {
                 settingsTabBtn.classList.add('hidden');
                 if (activeMainTab === 'settings') switchMainTab('overview');
+                if (auditTabBtn) {
+                    if (hasPermission('canViewAuditLog')) {
+                        auditTabBtn.classList.remove('hidden');
+                    } else {
+                        auditTabBtn.classList.add('hidden');
+                        if (activeMainTab === 'audit') switchMainTab('overview');
+                    }
+                }
             }
 
             if (!isReloadSync) {
@@ -2435,8 +2790,11 @@
             renderAll();
 
             const unreadForMe = getUnreadRemindersForCurrentUser();
+            const deletedAlertsForMe = isCurrentUserAdmin() ? getUnacknowledgedDeletedRemindersForSender() : [];
             if (isReloadSync) {
                 showToast(`☁️ Szinkronizálva a Firebase-szel (${userObj.name})`, 'success');
+            } else if (deletedAlertsForMe.length > 0) {
+                showToast(`⚠️ Figyelem ${userObj.name}! ${deletedAlertsForMe.length} db elküldött feladatot töröltek / nem készült el!`, 'error');
             } else if (unreadForMe.length > 0) {
                 showToast(`🔔 Üdv ${userObj.name}! ${unreadForMe.length} db új emlékeztetőd érkezett!`, 'info');
             } else {
@@ -2616,6 +2974,43 @@
             return appState.properties.find(p => p.id === propId) || appState.properties[0] || { id: 'prop_tancsics_54', name: 'Táncsics 54', color: '#F0B90B', icon: '🏠' };
         }
 
+        function getPaymentCardById(cardId) {
+            if (!cardId) return null;
+            return (appState.paymentCards || []).find(c => c.id === cardId) || null;
+        }
+
+        function formatPaymentCardLabel(card) {
+            if (!card) return 'Nincs megadva';
+            const digits = card.last4 ? ` •••• ${card.last4}` : '';
+            const owner = card.owner ? ` (${card.owner})` : '';
+            return `💳 ${card.name}${digits}${owner}`;
+        }
+
+        function getPaymentMethodBadgeHtml(paymentMethod, cardId) {
+            const card = getPaymentCardById(cardId);
+            const methodLabels = {
+                CARD: '💳 Bankkártya',
+                DIRECT_DEBIT: '🔄 Csoportos beszedés',
+                TRANSFER: '🏦 Átutalás',
+                CASH: '💵 Készpénz / Csekk',
+                SZEP: '🎫 SZÉP-kártya'
+            };
+            const baseLabel = methodLabels[paymentMethod] || methodLabels.CARD;
+            if (card && ['CARD', 'DIRECT_DEBIT', 'TRANSFER'].includes(paymentMethod || 'CARD')) {
+                const col = sanitizeColor(card.color, '#F0B90B');
+                return `<span style="border-left: 3px solid ${col};" class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-theme-bg border border-theme-border text-[10px] font-mono text-theme-text">${escapeHtml(baseLabel)}: <strong class="text-theme-accent">${escapeHtml(card.name)}${card.last4 ? ' ••' + escapeHtml(card.last4) : ''}</strong></span>`;
+            }
+            return `<span class="inline-flex items-center px-2 py-0.5 rounded bg-theme-bg border border-theme-border text-[10px] font-mono text-theme-muted">${escapeHtml(baseLabel)}</span>`;
+        }
+
+        function onPaymentMethodChange(prefix) {
+            const paySel = document.getElementById(`${prefix}-payment`);
+            const wrap = document.getElementById(`${prefix}-card-wrapper`);
+            if (!paySel || !wrap) return;
+            const showCard = ['CARD', 'DIRECT_DEBIT', 'TRANSFER'].includes(paySel.value);
+            wrap.classList.toggle('hidden', !showCard);
+        }
+
         function getCategoryById(catId) {
             return appState.categories.find(c => c.id === catId) || appState.categories[0] || { id: 'cat_other', name: 'Egyéb kiadás', icon: '📦', budget: 0, color: '#848E9C' };
         }
@@ -2725,6 +3120,8 @@
             document.getElementById('perm-patti-templates').checked = !!appState.pattiPermissions.canManageTemplates;
             document.getElementById('perm-patti-budgets').checked = !!appState.pattiPermissions.canEditBudgets;
             document.getElementById('perm-patti-backup').checked = !!appState.pattiPermissions.canBackup;
+            const auditPermEl = document.getElementById('perm-patti-audit');
+            if (auditPermEl) auditPermEl.checked = !!appState.pattiPermissions.canViewAuditLog;
             const seeIncEl = document.getElementById('perm-user-see-income');
             if (seeIncEl) seeIncEl.checked = !!appState.showTotalIncomeToUser;
 
@@ -2749,12 +3146,18 @@
             const catContainer = document.getElementById('admin-categories-list');
             catContainer.innerHTML = appState.categories.map(c => `
                 <div class="bg-theme-card border border-theme-border rounded-xl p-2.5 flex items-center justify-between gap-2">
-                    <span class="text-xs font-bold text-theme-text truncate">${escapeHtml(c.icon)} ${escapeHtml(c.name)}</span>
-                    <div class="flex items-center gap-1.5">
+                    <span class="text-xs font-bold text-theme-text truncate min-w-0">${escapeHtml(c.icon)} ${escapeHtml(c.name)}</span>
+                    <div class="flex items-center gap-1.5 shrink-0">
                         <span class="text-[11px] text-theme-muted">Keret:</span>
                         <input type="number" step="1000" min="0" value="${Number(c.budget) || 0}"
                             onchange="updateCategoryBudget('${escapeJsSingle(c.id)}', this.value)"
                             class="w-24 bg-theme-bg border border-theme-border rounded-lg px-2 py-1 text-right text-xs font-mono font-bold text-theme-accent">
+                        ${appState.categories.length > 1 ? `
+                            <button type="button" onclick="adminDeleteCategory('${escapeJsSingle(c.id)}')" title="Kategória törlése"
+                                class="px-2.5 py-1 rounded-lg bg-theme-red/15 hover:bg-theme-red text-theme-red hover:text-white text-xs font-bold transition">
+                                ✕ Törlés
+                            </button>
+                        ` : ''}
                     </div>
                 </div>
             `).join('');
@@ -2780,6 +3183,61 @@
                     <button type="button" onclick="adminRemoveGroup(${idx})" class="text-theme-red hover:font-bold">✕</button>
                 </span>
             `).join('');
+
+            const cardsList = document.getElementById('admin-cards-list');
+            if (cardsList) {
+                cardsList.innerHTML = (appState.paymentCards || []).map(c => `
+                    <div style="border-left: 4px solid ${sanitizeColor(c.color)};" class="bg-theme-card border border-theme-border rounded-xl p-2.5 flex items-center justify-between gap-2">
+                        <div class="min-w-0">
+                            <div class="text-xs font-bold text-theme-text truncate">💳 ${escapeHtml(c.name)} ${c.last4 ? `<span class="font-mono text-theme-accent">•••• ${escapeHtml(c.last4)}</span>` : ''}</div>
+                            <div class="text-[11px] text-theme-muted">Tulajdonos: <strong class="text-theme-text">${escapeHtml(c.owner || 'Közös')}</strong></div>
+                        </div>
+                        <button type="button" onclick="adminDeletePaymentCard('${escapeJsSingle(c.id)}')" class="px-2 py-1 rounded-lg bg-theme-red/15 hover:bg-theme-red text-theme-red hover:text-white text-xs font-bold shrink-0">Törlés</button>
+                    </div>
+                `).join('');
+            }
+        }
+
+        function adminAddPaymentCard() {
+            if (!isCurrentUserAdmin()) return;
+            const nameInp = document.getElementById('admin-new-card-name');
+            const last4Inp = document.getElementById('admin-new-card-last4');
+            const ownerSel = document.getElementById('admin-new-card-owner');
+            const name = (nameInp?.value || '').trim();
+            if (!name) {
+                showToast('Add meg a bankkártya vagy számla nevét!', 'error');
+                return;
+            }
+            const last4 = (last4Inp?.value || '').replace(/\D/g, '').slice(0, 4);
+            const owner = ownerSel?.value || 'Közös';
+            const color = COLOR_PALETTE[(appState.paymentCards || []).length % COLOR_PALETTE.length];
+            const id = 'card_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5);
+
+            appState.paymentCards = appState.paymentCards || [];
+            appState.paymentCards.push({ id, name, last4, owner, color });
+            if (nameInp) nameInp.value = '';
+            if (last4Inp) last4Inp.value = '';
+
+            logAudit('ADMIN', 'Új bankkártya hozzáadva', `${name}${last4 ? ' (•••• ' + last4 + ')' : ''} - ${owner}`);
+            saveState();
+            populateAllSelects();
+            loadAdminSettingsUI();
+            renderAll();
+            showToast(`Új bankkártya rögzítve: ${name}`, 'success');
+        }
+
+        function adminDeletePaymentCard(cardId) {
+            if (!isCurrentUserAdmin()) return;
+            const card = getPaymentCardById(cardId);
+            if (!card) return;
+            recordDeletedEntity('paymentCards', cardId);
+            appState.paymentCards = (appState.paymentCards || []).filter(c => c.id !== cardId);
+            logAudit('DELETE', 'Bankkártya törölve', `${card.name} törölve.`);
+            saveState();
+            populateAllSelects();
+            loadAdminSettingsUI();
+            renderAll();
+            showToast(`Kártya törölve: ${card.name}`, 'info');
         }
 
         function adminAddProperty() {
@@ -2817,6 +3275,7 @@
             if (!isCurrentUserAdmin() || appState.properties.length <= 1) return;
             const p = appState.properties.find(x => x.id === propId);
             appState.properties = appState.properties.filter(x => x.id !== propId);
+            recordDeletedEntity('properties', propId);
             if (selectedPropertyId === propId) selectedPropertyId = 'ALL';
             logAudit('DELETE', 'Ingatlan törölve', `${p?.name || propId} törölve.`);
             saveState();
@@ -2866,7 +3325,8 @@
                 canEdit: document.getElementById('perm-patti-edit').checked,
                 canManageTemplates: document.getElementById('perm-patti-templates').checked,
                 canEditBudgets: document.getElementById('perm-patti-budgets').checked,
-                canBackup: document.getElementById('perm-patti-backup').checked
+                canBackup: document.getElementById('perm-patti-backup').checked,
+                canViewAuditLog: !!document.getElementById('perm-patti-audit')?.checked
             };
 
             logAudit('ADMIN', 'Admin jogosultságok módosítva', 'Zoli módosította a PIN kódokat és Patti jogosultságait.');
@@ -2893,9 +3353,13 @@
                 showToast('A Beállítások fül csak Zoli (Admin) számára érhető el!', 'error');
                 return;
             }
+            if (tab === 'audit' && !hasPermission('canViewAuditLog')) {
+                showToast('Nincs jogosultságod a Tevékenységnapló megtekintéséhez!', 'error');
+                return;
+            }
 
             activeMainTab = tab;
-            const views = ['overview', 'bills', 'calendar', 'reminders', 'ocr', 'audit', 'settings'];
+            const views = ['overview', 'bills', 'calendar', 'reminders', 'ocr', 'stats', 'audit', 'settings'];
             views.forEach(v => {
                 const viewEl = document.getElementById(`view-${v}`);
                 const btnEl = document.getElementById(`nav-tab-${v}`);
@@ -3003,6 +3467,26 @@
             if (dl) {
                 dl.innerHTML = appState.customGroups.map(g => `<option value="${escapeHtml(g)}">`).join('');
             }
+
+            const cards = appState.paymentCards || [];
+            ['inline-payment-card', 'modal-payment-card', 'tpl-payment-card'].forEach(id => {
+                const sel = document.getElementById(id);
+                if (!sel) return;
+                const prev = sel.value;
+                sel.innerHTML = `<option value="">— Válassz bankkártyát / számlát —</option>` +
+                    cards.map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(formatPaymentCardLabel(c))}</option>`).join('');
+                if (prev && cards.some(c => c.id === prev)) sel.value = prev;
+                else if (cards.length > 0 && !prev) sel.value = cards[0].id;
+            });
+
+            const filterCardSel = document.getElementById('filter-payment-card');
+            if (filterCardSel) {
+                const prevFC = filterCardSel.value;
+                filterCardSel.innerHTML = `<option value="ALL">💳 Minden bankkártya / fizetési mód</option>` +
+                    cards.map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(formatPaymentCardLabel(c))}</option>`).join('') +
+                    `<option value="METHOD_DIRECT_DEBIT">🔄 Csak Csoportos beszedések</option>`;
+                filterCardSel.value = prevFC || 'ALL';
+            }
         }
 
         function onModalGroupSelectChange() {
@@ -3080,6 +3564,7 @@
         function getUnreadRemindersForCurrentUser() {
             if (!currentUserKey) return [];
             return appState.reminders.filter(r =>
+                r.status !== 'DELETED_BY_RECIPIENT' &&
                 !r.isDone &&
                 (r.recipient === currentUserKey || r.recipient === 'Mindketten') &&
                 !(r.readBy || []).includes(currentUserKey)
@@ -3130,22 +3615,77 @@
             showToast(`✓ Könyvelve kiadásként: ${r.title} (${formatMoney(r.amount)})!`, 'success');
         }
 
+        function getUnacknowledgedDeletedRemindersForSender() {
+            if (!currentUserKey) return [];
+            return appState.reminders.filter(r =>
+                r.status === 'DELETED_BY_RECIPIENT' &&
+                r.sender === currentUserKey &&
+                !r.senderAckDeleted
+            );
+        }
+
+        function acknowledgeDeletedReminder(remId) {
+            const r = appState.reminders.find(x => x.id === remId);
+            if (!r) return;
+            r.senderAckDeleted = true;
+            touchEntityTimestamp(r);
+            saveState();
+            renderAll();
+            showToast('Visszajelzés nyugtázva.', 'info');
+        }
+
+        function dismissDeletedReminderForever(remId) {
+            const r = appState.reminders.find(x => x.id === remId);
+            if (!r) return;
+            recordDeletedEntity('reminders', remId);
+            appState.reminders = appState.reminders.filter(x => x.id !== remId);
+            saveState();
+            renderAll();
+            showToast('Törölt értesítés eltávolítva.', 'info');
+        }
+
         function deleteReminder(remId) {
             const r = appState.reminders.find(x => x.id === remId);
             if (!r) return;
+
+            // Ha a címzett (pl. Patti) törli a neki küldött értesítést, ne tűnjön el nyom nélkül, hanem jelezzen vissza a feladónak (Zolinak)
+            if (currentUserKey && r.sender && r.sender !== currentUserKey) {
+                openConfirmModal(
+                    'Feladat törlése / Nem készült el jelzése',
+                    `Biztosan törlöd / lezárod ezt a feladatot: „${r.title}”? ${r.sender} azonnali visszajelzést kap arról, hogy a feladat nem készült el / törölve lett.`,
+                    () => {
+                        r.status = 'DELETED_BY_RECIPIENT';
+                        r.isDone = false;
+                        r.deletedBy = currentUserKey;
+                        r.deletedAt = `${toISODate(new Date())} ${String(new Date().getHours()).padStart(2, '0')}:${String(new Date().getMinutes()).padStart(2, '0')}`;
+                        r.senderAckDeleted = false;
+                        touchEntityTimestamp(r);
+                        logAudit('DELETE', 'Értesítés törölve (Nem készült el)', `${currentUserKey} törölte ${r.sender} értesítését: ${r.title}`);
+                        saveState();
+                        renderAll();
+                        showToast(`⚠️ Jelezve ${r.sender} részére: nem készült el / törölve.`, 'info');
+                    }
+                );
+                return;
+            }
+
+            // Ha maga a feladó (pl. Zoli) törli saját maga által küldött értesítést
+            recordDeletedEntity('reminders', remId);
             appState.reminders = appState.reminders.filter(x => x.id !== remId);
             logAudit('DELETE', 'Emlékeztető törölve', `${r.title}`);
             saveState();
             renderAll();
-            showToast('Emlékeztető törölve.', 'info');
+            showToast('Emlékeztető végleg törölve.', 'info');
         }
 
         function renderRemindersView() {
             const unread = getUnreadRemindersForCurrentUser();
+            const deletedAlerts = getUnacknowledgedDeletedRemindersForSender();
+            const totalBadgeCount = unread.length + deletedAlerts.length;
             const badge = document.getElementById('unread-reminders-nav-badge');
             if (badge) {
-                if (unread.length > 0) {
-                    badge.textContent = unread.length;
+                if (totalBadgeCount > 0) {
+                    badge.textContent = totalBadgeCount;
                     badge.classList.remove('hidden');
                 } else {
                     badge.classList.add('hidden');
@@ -3158,7 +3698,12 @@
             const boxFilter = document.getElementById('rem-filter-box')?.value || 'INBOX';
             const filtered = appState.reminders.filter(r => {
                 if (selectedPropertyId !== 'ALL' && r.propertyId !== selectedPropertyId) return false;
-                if (boxFilter === 'INBOX') return r.recipient === currentUserKey || r.recipient === 'Mindketten';
+                const isDeletedByRec = r.status === 'DELETED_BY_RECIPIENT';
+                if (boxFilter === 'DELETED_ALERTS') return isDeletedByRec;
+                if (boxFilter === 'INBOX') {
+                    if (isDeletedByRec) return r.sender === currentUserKey;
+                    return r.recipient === currentUserKey || r.recipient === 'Mindketten';
+                }
                 if (boxFilter === 'SENT') return r.sender === currentUserKey;
                 return true;
             });
@@ -3181,7 +3726,44 @@
             container.innerHTML = filtered.map(r => {
                 const prop = getPropertyById(r.propertyId);
                 const pm = prioMeta[r.priority] || prioMeta.NORMAL;
-                const isUnread = !r.isDone && !(r.readBy || []).includes(currentUserKey);
+                const isDeletedByRec = r.status === 'DELETED_BY_RECIPIENT';
+                const isUnread = !isDeletedByRec && !r.isDone && !(r.readBy || []).includes(currentUserKey);
+
+                if (isDeletedByRec) {
+                    return `
+                        <div style="border-left: 5px solid var(--color-red);"
+                            class="bg-theme-red/10 border-2 border-theme-red/50 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-lg">
+                            <div class="space-y-1.5 min-w-0">
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <span class="px-2.5 py-0.5 rounded text-[11px] font-mono font-bold bg-theme-red text-white">⚠️ NEM KÉSZÜLT EL / TÖRÖLVE</span>
+                                    <span class="px-2 py-0.5 rounded text-[11px] font-bold bg-theme-card border border-theme-border text-theme-accent">${escapeHtml(prop.icon)} ${escapeHtml(prop.name)}</span>
+                                    <span class="text-xs font-mono text-theme-red font-bold">Törölte: ${escapeHtml(r.deletedBy || r.recipient)} (${escapeHtml(r.deletedAt || '')})</span>
+                                    ${!r.senderAckDeleted ? `<span class="px-2 py-0.5 rounded-full bg-theme-accent text-theme-accentText text-[10px] font-bold">ÚJ VISSZAJELZÉS</span>` : ''}
+                                </div>
+                                <div class="text-sm sm:text-base font-bold text-theme-text line-through opacity-85">${escapeHtml(r.title)}</div>
+                                <div class="flex flex-wrap items-center gap-3 text-xs font-mono text-theme-muted">
+                                    <span>📅 Eredeti határidő: <strong class="text-theme-text">${escapeHtml(r.date)}</strong></span>
+                                    ${r.amount > 0 ? `<span>💰 Összeg: <strong class="text-theme-accent">${formatMoney(r.amount)}</strong></span>` : ''}
+                                </div>
+                                ${r.note ? `<p class="text-xs text-theme-muted italic">„${escapeHtml(r.note)}”</p>` : ''}
+                            </div>
+                            <div class="flex flex-wrap items-center gap-2 shrink-0">
+                                ${!r.senderAckDeleted && r.sender === currentUserKey ? `
+                                    <button type="button" onclick="acknowledgeDeletedReminder('${escapeJsSingle(r.id)}')"
+                                        class="px-3.5 py-2 rounded-xl bg-theme-accent text-theme-accentText text-xs font-bold shadow">
+                                        ✓ Tudomásul vettem
+                                    </button>
+                                ` : ''}
+                                ${r.sender === currentUserKey ? `
+                                    <button type="button" onclick="dismissDeletedReminderForever('${escapeJsSingle(r.id)}')"
+                                        class="px-3 py-2 rounded-xl bg-theme-card hover:bg-theme-red text-theme-muted hover:text-white border border-theme-border text-xs font-bold">
+                                        Végleg töröl
+                                    </button>
+                                ` : ''}
+                            </div>
+                        </div>
+                    `;
+                }
 
                 return `
                     <div style="border-left: 5px solid ${sanitizeColor(prop.color)};"
@@ -3273,6 +3855,8 @@
             if (editTxId) {
                 const tx = appState.transactions.find(t => t.id === editTxId);
                 if (tx) {
+                    const recWrap = document.getElementById('modal-recurring-wrapper');
+                    if (recWrap) recWrap.classList.add('hidden');
                     document.getElementById('modal-editing-id').value = tx.id;
                     document.getElementById('modal-entry-title').innerHTML = '<span class="w-2.5 h-2.5 rounded-full bg-theme-accent"></span> Tétel Szerkesztése';
                     setModalType(tx.type);
@@ -3289,11 +3873,21 @@
                     document.getElementById('modal-date').value = tx.date;
                     renderColorSwatches('modal-color-swatches', 'modal-color-tag', tx.colorTag || '#F0B90B');
                     document.getElementById('modal-payment').value = tx.paymentMethod || 'CARD';
+                    if (document.getElementById('modal-payment-card')) {
+                        document.getElementById('modal-payment-card').value = tx.paymentCardId || '';
+                    }
+                    onPaymentMethodChange('modal');
                     document.getElementById('modal-note').value = tx.note || '';
                     return;
                 }
             }
 
+            const recWrap = document.getElementById('modal-recurring-wrapper');
+            const recChk = document.getElementById('modal-is-recurring');
+            const recFields = document.getElementById('modal-recurring-fields');
+            if (recWrap) recWrap.classList.remove('hidden');
+            if (recChk) recChk.checked = false;
+            if (recFields) recFields.classList.add('hidden');
             document.getElementById('modal-editing-id').value = '';
             document.getElementById('modal-entry-title').innerHTML = '<span class="w-2.5 h-2.5 rounded-full bg-theme-accent"></span> Új Tétel Rögzítése';
             setModalType('EXPENSE');
@@ -3307,6 +3901,10 @@
             document.getElementById('modal-date').value = presetDate || toISODate(new Date());
             renderColorSwatches('modal-color-swatches', 'modal-color-tag', getPropertyById(document.getElementById('modal-property').value).color || '#F0B90B');
             document.getElementById('modal-payment').value = 'CARD';
+            if (document.getElementById('modal-payment-card') && (appState.paymentCards || []).length > 0) {
+                document.getElementById('modal-payment-card').value = appState.paymentCards[0].id;
+            }
+            onPaymentMethodChange('modal');
             document.getElementById('modal-note').value = '';
             setTimeout(() => document.getElementById('modal-amount')?.focus(), 80);
         }
@@ -3373,6 +3971,181 @@
             renderModalCategoryChips();
         }
 
+        function generateMonthlyOccurrences(startDateStr, endDateStr) {
+            if (!startDateStr) return [];
+            const [sy, sm, sd] = startDateStr.split('-').map(Number);
+            if (!sy || !sm || !sd) return [startDateStr];
+            if (!endDateStr || endDateStr < startDateStr) return [startDateStr];
+            const [ey, em, ed] = endDateStr.split('-').map(Number);
+            const endComparable = `${ey}-${String(em).padStart(2, '0')}-${String(ed).padStart(2, '0')}`;
+
+            const dates = [];
+            let curY = sy;
+            let curM = sm;
+            for (let safety = 0; safety < 480; safety++) {
+                const maxDayInMonth = new Date(curY, curM, 0).getDate();
+                const day = Math.min(sd, maxDayInMonth);
+                const iso = `${curY}-${String(curM).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+                if (iso > endComparable) break;
+                dates.push(iso);
+                curM += 1;
+                if (curM > 12) {
+                    curM = 1;
+                    curY += 1;
+                }
+            }
+            return dates.length > 0 ? dates : [startDateStr];
+        }
+
+        function updateRecurringPreview(prefix) {
+            const chk = document.getElementById(`${prefix}-is-recurring`);
+            const startInp = document.getElementById(`${prefix}-date`);
+            const untilInp = document.getElementById(`${prefix}-recurring-until`);
+            const prevEl = document.getElementById(`${prefix}-recurring-preview`);
+            if (!chk || !startInp || !untilInp || !prevEl) return;
+
+            if (!chk.checked) {
+                prevEl.textContent = '';
+                return;
+            }
+            const startVal = startInp.value;
+            const untilVal = untilInp.value;
+            if (!startVal || !untilVal) {
+                prevEl.textContent = 'Add meg a lejárati dátumot (meddig fizeted).';
+                return;
+            }
+            if (untilVal < startVal) {
+                prevEl.textContent = '⚠️ A lejárati dátum nem lehet korábbi a kezdő dátumnál!';
+                return;
+            }
+            const occ = generateMonthlyOccurrences(startVal, untilVal);
+            prevEl.textContent = `✓ Összesen ${occ.length} havi részlet kerül a naplóba és a Kalendáriumba (${occ[0]} → ${occ[occ.length - 1]}).`;
+        }
+
+        function toggleModalRecurringFields() {
+            const chk = document.getElementById('modal-is-recurring');
+            const box = document.getElementById('modal-recurring-fields');
+            if (!chk || !box) return;
+            box.classList.toggle('hidden', !chk.checked);
+            if (chk.checked) {
+                const startVal = document.getElementById('modal-date').value || toISODate(new Date());
+                const untilInp = document.getElementById('modal-recurring-until');
+                if (!untilInp.value || untilInp.value < startVal) {
+                    const d = new Date(startVal + 'T00:00:00');
+                    d.setFullYear(d.getFullYear() + 1);
+                    untilInp.value = toISODate(d);
+                }
+                untilInp.oninput = () => updateRecurringPreview('modal');
+                document.getElementById('modal-date').oninput = () => updateRecurringPreview('modal');
+                updateRecurringPreview('modal');
+            }
+        }
+
+        function toggleInlineRecurringFields() {
+            const chk = document.getElementById('inline-is-recurring');
+            const box = document.getElementById('inline-recurring-fields');
+            if (!chk || !box) return;
+            box.classList.toggle('hidden', !chk.checked);
+            if (chk.checked) {
+                const startVal = document.getElementById('inline-date').value || toISODate(new Date());
+                const untilInp = document.getElementById('inline-recurring-until');
+                if (!untilInp.value || untilInp.value < startVal) {
+                    const d = new Date(startVal + 'T00:00:00');
+                    d.setFullYear(d.getFullYear() + 1);
+                    untilInp.value = toISODate(d);
+                }
+                untilInp.oninput = () => updateRecurringPreview('inline');
+                document.getElementById('inline-date').oninput = () => updateRecurringPreview('inline');
+                updateRecurringPreview('inline');
+            }
+        }
+
+        function createRecurringScheduleEntries({
+            type, isPaidFirst, amount, categoryId, propertyId, billKind, groupLabel,
+            partner, startDate, endDate, colorTag, paymentMethod, paymentCardId = '', note, addToCalendarReminders
+        }) {
+            const dates = generateMonthlyOccurrences(startDate, endDate);
+            const totalInstallments = dates.length;
+            const dayOfMonth = parseInt(startDate.split('-')[2], 10) || 10;
+            const tplId = 'tpl_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5);
+            const effectiveKind = billKind === 'NORMAL' ? 'LOAN' : billKind;
+
+            if (type === 'EXPENSE') {
+                appState.recurringTemplates.push({
+                    id: tplId,
+                    propertyId,
+                    title: partner,
+                    kind: effectiveKind,
+                    amount,
+                    groupLabel,
+                    dayOfMonth,
+                    categoryId,
+                    colorTag,
+                    paymentMethod: paymentMethod || 'DIRECT_DEBIT',
+                    paymentCardId,
+                    startDate,
+                    endDate,
+                    remainingMonths: totalInstallments,
+                    sortOrder: appState.recurringTemplates.length,
+                    updatedAt: Date.now(),
+                    updatedBy: currentUserKey || 'Zoli'
+                });
+            }
+
+            dates.forEach((occDate, idx) => {
+                const installmentPaid = idx === 0 ? isPaidFirst : false;
+                const partText = totalInstallments > 1 ? `(${idx + 1}/${totalInstallments}. hó, meddig: ${endDate})` : '';
+                const fullNote = [note, partText].filter(Boolean).join(' ');
+
+                appState.transactions.push({
+                    id: 'tx_' + Date.now() + '_' + idx + '_' + Math.random().toString(36).slice(2, 6),
+                    type,
+                    isPaid: installmentPaid,
+                    amount,
+                    propertyId,
+                    categoryId,
+                    billKind: effectiveKind,
+                    groupLabel,
+                    partner,
+                    date: occDate,
+                    colorTag,
+                    paymentMethod,
+                    paymentCardId,
+                    note: fullNote,
+                    templateId: tplId,
+                    recurringEndDate: endDate,
+                    createdBy: currentUserKey,
+                    paidBy: installmentPaid ? currentUserKey : null,
+                    sortOrder: appState.transactions.length,
+                    updatedAt: Date.now(),
+                    updatedBy: currentUserKey || 'Zoli'
+                });
+
+                if (addToCalendarReminders) {
+                    appState.reminders.push({
+                        id: 'rem_' + Date.now() + '_' + idx + '_' + Math.random().toString(36).slice(2, 6),
+                        sender: currentUserKey || 'Zoli',
+                        recipient: 'Mindketten',
+                        propertyId,
+                        title: `🔁 ${partner} ${partText}`.trim(),
+                        date: occDate,
+                        time: '09:00',
+                        amount,
+                        priority: 'IMPORTANT',
+                        groupLabel,
+                        note: fullNote || `Ismétlődő tétel vége: ${endDate}`,
+                        isDone: installmentPaid,
+                        doneBy: installmentPaid ? currentUserKey : null,
+                        readBy: currentUserKey ? [currentUserKey] : [],
+                        createdAt: toISODate(new Date()),
+                        updatedAt: Date.now()
+                    });
+                }
+            });
+
+            return totalInstallments;
+        }
+
         function handleModalFormSubmit(e) {
             e.preventDefault();
             const editId = document.getElementById('modal-editing-id').value;
@@ -3387,11 +4160,24 @@
             const date = document.getElementById('modal-date').value;
             const colorTag = sanitizeColor(document.getElementById('modal-color-tag').value);
             const paymentMethod = document.getElementById('modal-payment').value;
+            const paymentCardId = ['CARD', 'DIRECT_DEBIT', 'TRANSFER'].includes(paymentMethod)
+                ? (document.getElementById('modal-payment-card')?.value || '')
+                : '';
             const note = document.getElementById('modal-note').value.trim();
+            const isRecurring = !editId && !!document.getElementById('modal-is-recurring')?.checked;
+            const recurringUntil = document.getElementById('modal-recurring-until')?.value || '';
+            const addCalendarRem = !!document.getElementById('modal-recurring-calendar')?.checked;
 
             if (isNaN(amount) || amount <= 0 || !date) {
                 showToast('Adj meg érvényes összeget és dátumot!', 'error');
                 return;
+            }
+
+            if (isRecurring) {
+                if (!recurringUntil || recurringUntil < date) {
+                    showToast('Add meg, meddig fizeted (a lejárati dátum nem lehet korábbi a kezdő dátumnál)!', 'error');
+                    return;
+                }
             }
 
             if (type === 'EXPENSE') {
@@ -3416,19 +4202,42 @@
                 if (idx !== -1) {
                     appState.transactions[idx] = {
                         ...appState.transactions[idx],
-                        type, isPaid, amount, categoryId, propertyId, billKind, groupLabel, partner, date, colorTag, paymentMethod, note,
+                        type, isPaid, amount, categoryId, propertyId, billKind, groupLabel, partner, date, colorTag, paymentMethod, paymentCardId, note,
                         paidBy: isPaid ? (appState.transactions[idx].paidBy || currentUserKey) : null
                     };
+                    touchEntityTimestamp(appState.transactions[idx]);
                     logAudit('EDIT', 'Tétel módosítva', `${partner} [${propName}] (${formatMoney(amount)})`);
                     showToast('Tétel sikeresen módosítva!', 'success');
                 }
+            } else if (isRecurring) {
+                const count = createRecurringScheduleEntries({
+                    type,
+                    isPaidFirst: isPaid,
+                    amount,
+                    categoryId,
+                    propertyId,
+                    billKind,
+                    groupLabel,
+                    partner,
+                    startDate: date,
+                    endDate: recurringUntil,
+                    colorTag,
+                    paymentMethod,
+                    paymentCardId,
+                    note,
+                    addToCalendarReminders: addCalendarRem
+                });
+                logAudit('CREATE', 'Ismétlődő tétel rögzítve', `${partner} [${propName}] (${formatMoney(amount)}/hó, ${count} hónap, meddig: ${recurringUntil})`);
+                showToast(`🔁 ${count} havi ismétlődő tétel rögzítve (${recurringUntil}-ig) és bekerült a Kalendáriumba!`, 'success');
             } else {
                 appState.transactions.push({
                     id: 'tx_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-                    type, isPaid, amount, categoryId, propertyId, billKind, groupLabel, partner, date, colorTag, paymentMethod, note,
+                    type, isPaid, amount, categoryId, propertyId, billKind, groupLabel, partner, date, colorTag, paymentMethod, paymentCardId, note,
                     createdBy: currentUserKey,
                     paidBy: isPaid ? currentUserKey : null,
-                    sortOrder: appState.transactions.length
+                    sortOrder: appState.transactions.length,
+                    updatedAt: Date.now(),
+                    updatedBy: currentUserKey || 'Zoli'
                 });
                 logAudit('CREATE', 'Új tétel rögzítve', `${partner} [${propName}] (${formatMoney(amount)}) - ${groupLabel}`);
                 showToast(`Rögzítve (${propName}): ${partner} (${formatMoney(amount)})`, 'success');
@@ -3481,9 +4290,21 @@
             const categoryId = document.getElementById('inline-category').value;
             const billKind = document.getElementById('inline-bill-kind').value;
             const date = document.getElementById('inline-date').value;
+            const paymentMethod = document.getElementById('inline-payment')?.value || 'CARD';
+            const paymentCardId = ['CARD', 'DIRECT_DEBIT', 'TRANSFER'].includes(paymentMethod)
+                ? (document.getElementById('inline-payment-card')?.value || '')
+                : '';
             const partner = document.getElementById('inline-partner').value.trim() || getCategoryById(categoryId).name;
+            const isRecurring = !!document.getElementById('inline-is-recurring')?.checked;
+            const recurringUntil = document.getElementById('inline-recurring-until')?.value || '';
+            const addCalendarRem = !!document.getElementById('inline-recurring-calendar')?.checked;
 
             if (isNaN(amount) || amount <= 0 || !date) return;
+
+            if (isRecurring && (!recurringUntil || recurringUntil < date)) {
+                showToast('Add meg, meddig fizeted (a lejárati dátum nem lehet korábbi a kezdő dátumnál)!', 'error');
+                return;
+            }
 
             if (type === 'EXPENSE') {
                 const check = evaluatePurchaseLimit(date, amount, null);
@@ -3497,31 +4318,60 @@
             }
 
             const prop = getPropertyById(propertyId);
-            appState.transactions.push({
-                id: 'tx_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-                type,
-                isPaid,
-                amount,
-                propertyId,
-                categoryId,
-                billKind,
-                groupLabel,
-                partner,
-                date,
-                colorTag: sanitizeColor(prop.color),
-                paymentMethod: 'CARD',
-                note: '',
-                createdBy: currentUserKey,
-                paidBy: isPaid ? currentUserKey : null,
-                sortOrder: appState.transactions.length
-            });
+            if (isRecurring) {
+                const count = createRecurringScheduleEntries({
+                    type,
+                    isPaidFirst: isPaid,
+                    amount,
+                    categoryId,
+                    propertyId,
+                    billKind,
+                    groupLabel,
+                    partner,
+                    startDate: date,
+                    endDate: recurringUntil,
+                    colorTag: sanitizeColor(prop.color),
+                    paymentMethod,
+                    paymentCardId,
+                    note: '',
+                    addToCalendarReminders: addCalendarRem
+                });
+                logAudit('CREATE', 'Ismétlődő tétel rögzítve', `${partner} [${prop.name}] (${formatMoney(amount)}/hó, ${count} hónap, meddig: ${recurringUntil})`);
+                showToast(`🔁 ${count} havi ismétlődő tétel rögzítve (${recurringUntil}-ig) és bekerült a Kalendáriumba!`, 'success');
+            } else {
+                appState.transactions.push({
+                    id: 'tx_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+                    type,
+                    isPaid,
+                    amount,
+                    propertyId,
+                    categoryId,
+                    billKind,
+                    groupLabel,
+                    partner,
+                    date,
+                    colorTag: sanitizeColor(prop.color),
+                    paymentMethod,
+                    paymentCardId,
+                    note: '',
+                    createdBy: currentUserKey,
+                    paidBy: isPaid ? currentUserKey : null,
+                    sortOrder: appState.transactions.length,
+                    updatedAt: Date.now(),
+                    updatedBy: currentUserKey || 'Zoli'
+                });
+                logAudit('CREATE', 'Gyors rögzítés', `${partner} [${prop.name}] (${formatMoney(amount)}) - ${groupLabel}`);
+                showToast(`Rögzítve (${prop.name}): ${partner} – ${formatMoney(amount)}`, 'success');
+            }
 
-            logAudit('CREATE', 'Gyors rögzítés', `${partner} [${prop.name}] (${formatMoney(amount)}) - ${groupLabel}`);
             saveState();
             document.getElementById('inline-amount').value = '';
             document.getElementById('inline-partner').value = '';
+            const recChk = document.getElementById('inline-is-recurring');
+            const recBox = document.getElementById('inline-recurring-fields');
+            if (recChk) recChk.checked = false;
+            if (recBox) recBox.classList.add('hidden');
             renderAll();
-            showToast(`Rögzítve (${prop.name}): ${partner} – ${formatMoney(amount)}`, 'success');
         }
 
         function deleteTransaction(txId) {
@@ -3572,6 +4422,10 @@
             const groupLabel = document.getElementById('tpl-group').value.trim() || 'Rezsi & Közmű';
             const dayOfMonth = Math.min(31, Math.max(1, parseInt(document.getElementById('tpl-day').value, 10) || 10));
             const categoryId = document.getElementById('tpl-category').value;
+            const paymentMethod = document.getElementById('tpl-payment')?.value || 'DIRECT_DEBIT';
+            const paymentCardId = ['CARD', 'DIRECT_DEBIT', 'TRANSFER'].includes(paymentMethod)
+                ? (document.getElementById('tpl-payment-card')?.value || '')
+                : '';
             const colorTag = sanitizeColor(document.getElementById('tpl-color').value);
             const remainingMonths = parseInt(document.getElementById('tpl-remaining-months').value, 10) || null;
             const remainingPrincipal = parseFloat(document.getElementById('tpl-remaining-principal').value) || null;
@@ -3587,6 +4441,8 @@
                 groupLabel,
                 dayOfMonth,
                 categoryId,
+                paymentMethod,
+                paymentCardId,
                 colorTag,
                 remainingMonths,
                 remainingPrincipal,
@@ -3799,7 +4655,8 @@
                         partner: tpl.title,
                         date: dateStr,
                         colorTag: sanitizeColor(tpl.colorTag),
-                        paymentMethod: 'TRANSFER',
+                        paymentMethod: tpl.paymentMethod || 'DIRECT_DEBIT',
+                        paymentCardId: tpl.paymentCardId || '',
                         note: loanInfo,
                         templateId: tpl.id,
                         sortOrder: idx,
@@ -3890,6 +4747,7 @@
                                 <div class="flex flex-wrap items-center gap-3 text-xs text-theme-muted font-mono">
                                     <span>Esedékes: <strong class="text-theme-text">${escapeHtml(b.date)}</strong></span>
                                     <span>Összeg: <strong class="text-theme-accent text-sm">${formatMoney(b.amount)}</strong></span>
+                                    ${getPaymentMethodBadgeHtml(b.paymentMethod, b.paymentCardId)}
                                     ${isPaid && b.paidBy ? `<span class="text-theme-green">✓ Befizette: <strong>${escapeHtml(b.paidBy)}</strong></span>` : ''}
                                 </div>
                             </div>
@@ -3948,7 +4806,8 @@
                                 <span class="text-[11px] font-bold px-2 py-0.5 rounded bg-theme-card border border-theme-border text-theme-accent">${escapeHtml(prop.icon)} ${escapeHtml(prop.name)}</span>
                                 <span class="text-xs px-2 py-0.5 rounded border ${kindMeta.badgeClass}">${kindMeta.icon} ${kindMeta.label}</span>
                                 <span class="font-bold text-xs sm:text-sm text-theme-text truncate">${escapeHtml(tpl.title)}</span>
-                                <span class="text-[11px] font-mono text-theme-muted">(${escapeHtml(tpl.groupLabel)} • ${Number(tpl.dayOfMonth) || 10}. nap)</span>
+                                <span class="text-[11px] font-mono text-theme-muted">(${escapeHtml(tpl.groupLabel)} • ${Number(tpl.dayOfMonth) || 10}. nap${tpl.endDate ? ' • vége: ' + escapeHtml(tpl.endDate) : ''})</span>
+                                ${getPaymentMethodBadgeHtml(tpl.paymentMethod || 'DIRECT_DEBIT', tpl.paymentCardId)}
                             </div>
 
                             <div class="flex items-center gap-1.5 flex-wrap">
@@ -4191,6 +5050,21 @@
             renderCalendarView();
             renderRemindersView();
             renderAuditLog();
+            renderStatsView();
+            const burnEl = document.getElementById('purchase-burn-rate-text');
+            if (burnEl && activePurchaseLimit > 0) {
+                const dNow = new Date();
+                const daysInM = new Date(selectedYear, (selectedMonth === 'ALL' ? dNow.getMonth() : selectedMonth) + 1, 0).getDate();
+                const elapsedDay = (selectedMonth === 'ALL' || (selectedYear === dNow.getFullYear() && selectedMonth === dNow.getMonth())) ? dNow.getDate() : daysInM;
+                const timePct = (elapsedDay / daysInM) * 100;
+                const spendPct = (monthAllExpenses / activePurchaseLimit) * 100;
+                burnEl.textContent = `${spendPct.toFixed(0)}% keret vs. ${timePct.toFixed(0)}% eltelt idő (${elapsedDay}/${daysInM}. nap)`;
+            }
+            const syncMeta = document.getElementById('sync-meta-timestamp');
+            if (syncMeta) {
+                const ts = appState.updatedAt ? new Date(appState.updatedAt).toLocaleTimeString('hu-HU', { hour: '2-digit', minute: '2-digit' }) : '—';
+                syncMeta.textContent = `Frissítve: ${ts} (${appState.updatedBy || currentUserKey || '—'})`;
+            }
         }
 
         function renderPropertiesComparison(timeTxs) {
@@ -4324,12 +5198,61 @@
             if (budgetInp) budgetInp.value = '';
             if (iconInp) iconInp.value = '🏥';
 
+            if (appState.tombstones?.categories?.[id]) {
+                delete appState.tombstones.categories[id];
+            }
             logAudit('ADMIN', 'Új kategória hozzáadva', `${icon} ${name} (keret: ${formatMoney(budget)})`);
             saveState();
             populateAllSelects();
             loadAdminSettingsUI();
             renderAll();
             showToast(`Új kategória hozzáadva: ${icon} ${name}`, 'success');
+        }
+
+        function adminDeleteCategory(catId) {
+            if (!isCurrentUserAdmin()) {
+                showToast('Csak Zoli (Admin) törölhet kategóriát!', 'error');
+                return;
+            }
+            if (appState.categories.length <= 1) {
+                showToast('Legalább egy kategóriának maradnia kell!', 'error');
+                return;
+            }
+            const cat = appState.categories.find(c => c.id === catId);
+            if (!cat) return;
+
+            openConfirmModal(
+                'Kategória törlése',
+                `Biztosan törlöd a(z) „${cat.icon} ${cat.name}” kategóriát? Az ehhez tartozó meglévő tételek az alapértelmezett kategóriába kerülnek át.`,
+                () => {
+                    const fallbackCat = appState.categories.find(c => c.id !== catId && c.id === 'cat_other')
+                        || appState.categories.find(c => c.id !== catId);
+                    const fallbackId = fallbackCat ? fallbackCat.id : 'cat_other';
+
+                    appState.transactions.forEach(t => {
+                        if (t.categoryId === catId) {
+                            t.categoryId = fallbackId;
+                            touchEntityTimestamp(t);
+                        }
+                    });
+                    appState.recurringTemplates.forEach(tpl => {
+                        if (tpl.categoryId === catId) {
+                            tpl.categoryId = fallbackId;
+                            touchEntityTimestamp(tpl);
+                        }
+                    });
+
+                    recordDeletedEntity('categories', catId);
+                    appState.categories = appState.categories.filter(c => c.id !== catId);
+
+                    logAudit('DELETE', 'Kategória törölve', `${cat.icon} ${cat.name} kategória törölve.`);
+                    saveState();
+                    populateAllSelects();
+                    loadAdminSettingsUI();
+                    renderAll();
+                    showToast(`Kategória törölve: ${cat.icon} ${cat.name}`, 'info');
+                }
+            );
         }
 
         function renderBudgetBars(catExpenseMap, multiplier) {
@@ -4461,6 +5384,8 @@
             document.getElementById('filter-paid-status').value = 'ALL';
             const grpSel = document.getElementById('filter-group');
             if (grpSel) grpSel.value = 'ALL';
+            const cardSel = document.getElementById('filter-payment-card');
+            if (cardSel) cardSel.value = 'ALL';
             renderJournalOnly();
         }
 
@@ -4471,6 +5396,7 @@
             const catFilter = document.getElementById('filter-category')?.value || 'ALL';
             const paidFilter = document.getElementById('filter-paid-status')?.value || 'ALL';
             const groupFilter = document.getElementById('filter-group')?.value || 'ALL';
+            const cardFilter = document.getElementById('filter-payment-card')?.value || 'ALL';
 
             const filtered = getPeriodTransactions()
                 .filter(t => {
@@ -4481,6 +5407,8 @@
                     if (paidFilter === 'PAID' && !isPaid) return false;
                     if (paidFilter === 'UNPAID' && isPaid) return false;
                     if (groupFilter !== 'ALL' && grp !== groupFilter) return false;
+                    if (cardFilter === 'METHOD_DIRECT_DEBIT' && t.paymentMethod !== 'DIRECT_DEBIT') return false;
+                    if (cardFilter !== 'ALL' && cardFilter !== 'METHOD_DIRECT_DEBIT' && t.paymentCardId !== cardFilter) return false;
                     if (search) {
                         const propName = getPropertyById(t.propertyId).name.toLowerCase();
                         const hay = `${t.partner || ''} ${t.note || ''} ${grp} ${propName} ${getCategoryById(t.categoryId).name}`.toLowerCase();
@@ -4536,7 +5464,10 @@
                                 <span class="text-[10px] font-mono px-1.5 py-0.5 rounded border ${kindMeta.badgeClass}">${kindMeta.icon} ${kindMeta.label}</span>
                                 <span class="font-semibold text-theme-text text-xs sm:text-sm">${escapeHtml(t.partner || cat.name)}</span>
                             </div>
-                            <div class="text-[11px] text-theme-muted">${escapeHtml(cat.icon)} ${escapeHtml(cat.name)}${t.note ? ' • ' + escapeHtml(t.note) : ''}</div>
+                            <div class="text-[11px] text-theme-muted flex flex-wrap items-center gap-1.5 mt-0.5">
+                                <span>${escapeHtml(cat.icon)} ${escapeHtml(cat.name)}${t.note ? ' • ' + escapeHtml(t.note) : ''}</span>
+                                ${getPaymentMethodBadgeHtml(t.paymentMethod, t.paymentCardId)}
+                            </div>
                         </td>
                         <td class="py-3 px-3 text-right font-mono font-bold text-xs sm:text-sm whitespace-nowrap ${isExp ? 'text-theme-red' : 'text-theme-green'}">
                             ${isExp ? '-' : '+'}${formatMoney(t.amount)}
@@ -4566,17 +5497,40 @@
             const startOffset = (firstDay.getDay() + 6) % 7;
             const daysInMonth = new Date(selectedYear, monthIdx + 1, 0).getDate();
 
-            const txs = getPeriodTransactions();
-            const rems = appState.reminders.filter(r => selectedPropertyId === 'ALL' || r.propertyId === selectedPropertyId);
+            const monthPrefix = `${selectedYear}-${String(monthIdx + 1).padStart(2, '0')}`;
+            const txs = appState.transactions.filter(t =>
+                t.date && t.date.startsWith(monthPrefix) &&
+                (selectedPropertyId === 'ALL' || t.propertyId === selectedPropertyId)
+            );
+            const rems = appState.reminders.filter(r =>
+                r.status !== 'DELETED_BY_RECIPIENT' &&
+                r.date && r.date.startsWith(monthPrefix) &&
+                (selectedPropertyId === 'ALL' || r.propertyId === selectedPropertyId)
+            );
 
             const byDay = {};
             txs.forEach(t => {
-                if (!byDay[t.date]) byDay[t.date] = { txs: [], rems: [] };
+                if (!byDay[t.date]) byDay[t.date] = { txs: [], rems: [], projected: [] };
                 byDay[t.date].txs.push(t);
             });
             rems.forEach(r => {
-                if (!byDay[r.date]) byDay[r.date] = { txs: [], rems: [] };
+                if (!byDay[r.date]) byDay[r.date] = { txs: [], rems: [], projected: [] };
                 byDay[r.date].rems.push(r);
+            });
+            appState.recurringTemplates.forEach(tpl => {
+                if (selectedPropertyId !== 'ALL' && tpl.propertyId !== selectedPropertyId) return;
+                const day = Math.min(tpl.dayOfMonth || 10, daysInMonth);
+                const iso = `${monthPrefix}-${String(day).padStart(2, '0')}`;
+                if (tpl.startDate && iso < tpl.startDate) return;
+                if (tpl.endDate && iso > tpl.endDate) return;
+                const alreadyExists = txs.some(t =>
+                    t.templateId === tpl.id ||
+                    (t.propertyId === tpl.propertyId && (t.partner || '').toLowerCase() === (tpl.title || '').toLowerCase())
+                );
+                if (!alreadyExists) {
+                    if (!byDay[iso]) byDay[iso] = { txs: [], rems: [], projected: [] };
+                    byDay[iso].projected.push(tpl);
+                }
             });
 
             let cellsHtml = '';
@@ -4586,11 +5540,12 @@
 
             for (let d = 1; d <= daysInMonth; d++) {
                 const iso = `${selectedYear}-${String(monthIdx + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-                const dayData = byDay[iso] || { txs: [], rems: [] };
+                const dayData = byDay[iso] || { txs: [], rems: [], projected: [] };
                 const isSelected = selectedCalendarDay === iso;
-                const hasUnpaid = dayData.txs.some(x => x.type === 'EXPENSE' && x.isPaid === false);
+                const hasUnpaid = dayData.txs.some(x => x.type === 'EXPENSE' && x.isPaid === false) || (dayData.projected && dayData.projected.length > 0);
                 const hasPendingRem = dayData.rems.some(r => !r.isDone);
-                const dayExp = dayData.txs.filter(x => x.type === 'EXPENSE').reduce((s, x) => s + x.amount, 0);
+                const dayExp = dayData.txs.filter(x => x.type === 'EXPENSE').reduce((s, x) => s + x.amount, 0)
+                    + (dayData.projected || []).reduce((s, p) => s + (Number(p.amount) || 0), 0);
 
                 const dotsHtml = dayData.txs.slice(0, 4).map(x => {
                     const col = sanitizeColor(x.colorTag || getPropertyById(x.propertyId).color);
@@ -4632,10 +5587,21 @@
         function renderSelectedCalendarDay(iso) {
             document.getElementById('selected-day-title').textContent = iso || '—';
             const container = document.getElementById('selected-day-items');
-            const txs = getPeriodTransactions().filter(t => t.date === iso);
-            const rems = appState.reminders.filter(r => r.date === iso && (selectedPropertyId === 'ALL' || r.propertyId === selectedPropertyId));
+            const txs = appState.transactions.filter(t => t.date === iso && (selectedPropertyId === 'ALL' || t.propertyId === selectedPropertyId));
+            const rems = appState.reminders.filter(r => r.status !== 'DELETED_BY_RECIPIENT' && r.date === iso && (selectedPropertyId === 'ALL' || r.propertyId === selectedPropertyId));
+            const [yStr, mStr, dStr] = (iso || '').split('-');
+            const dNum = parseInt(dStr, 10) || 0;
+            const daysInMonth = (yStr && mStr) ? new Date(Number(yStr), Number(mStr), 0).getDate() : 31;
+            const projectedTpls = appState.recurringTemplates.filter(tpl => {
+                if (selectedPropertyId !== 'ALL' && tpl.propertyId !== selectedPropertyId) return false;
+                const targetDay = Math.min(tpl.dayOfMonth || 10, daysInMonth);
+                if (targetDay !== dNum) return false;
+                if (tpl.startDate && iso < tpl.startDate) return false;
+                if (tpl.endDate && iso > tpl.endDate) return false;
+                return !txs.some(t => t.templateId === tpl.id || (t.propertyId === tpl.propertyId && (t.partner || '').toLowerCase() === (tpl.title || '').toLowerCase()));
+            });
 
-            if (txs.length === 0 && rems.length === 0) {
+            if (txs.length === 0 && rems.length === 0 && projectedTpls.length === 0) {
                 container.innerHTML = `<p class="text-xs text-theme-muted py-6 text-center">Erre a napra nincs rögzített tétel vagy emlékeztető.</p>`;
                 return;
             }
@@ -4673,7 +5639,20 @@
                 `;
             }).join('');
 
-            container.innerHTML = remHtml + txHtml;
+            const projHtml = projectedTpls.map(tpl => {
+                const prop = getPropertyById(tpl.propertyId);
+                return `
+                    <div style="border-left: 4px solid ${sanitizeColor(tpl.colorTag || prop.color)};" class="bg-theme-card border border-dashed border-theme-accent/50 rounded-xl p-3 flex items-center justify-between gap-2">
+                        <div class="min-w-0">
+                            <div class="text-xs font-bold text-theme-accent truncate">🔁 [${escapeHtml(prop.name)}] ${escapeHtml(tpl.title)}</div>
+                            <div class="text-[11px] font-mono text-theme-muted">-${formatMoney(tpl.amount)} ${tpl.endDate ? '• Meddig: ' + escapeHtml(tpl.endDate) : ''}</div>
+                        </div>
+                        <span class="px-2 py-1 rounded-lg text-[10px] font-mono font-bold bg-theme-accent/15 text-theme-accent">Tervezett</span>
+                    </div>
+                `;
+            }).join('');
+
+            container.innerHTML = remHtml + txHtml + projHtml;
         }
 
         // =========================================================================
@@ -4946,7 +5925,7 @@
         }
 
         function exportCSV() {
-            const headers = ['Dátum', 'Ingatlan', 'Típus', 'Állapot', 'Jelleg', 'Csoport', 'Kategória', 'Partner', 'Összeg', 'Rögzítette', 'Fizette'];
+            const headers = ['Dátum', 'Ingatlan', 'Típus', 'Állapot', 'Jelleg', 'Csoport', 'Kategória', 'Partner', 'Összeg', 'Fizetési mód', 'Kártya / Számla', 'Rögzítette', 'Fizette'];
             const rows = getPeriodTransactions().map(t => [
                 t.date,
                 getPropertyById(t.propertyId).name,
@@ -4957,6 +5936,8 @@
                 getCategoryById(t.categoryId).name,
                 t.partner || '',
                 t.amount,
+                t.paymentMethod || 'CARD',
+                getPaymentCardById(t.paymentCardId)?.name || '',
                 t.createdBy || '',
                 t.paidBy || ''
             ]);
@@ -5082,6 +6063,177 @@
             if (cb) cb();
         });
 
+
+        let statsChartMode = 'BARS';
+        let hasUnsyncedLocalChanges = false;
+
+        function setStatsChartMode(mode) {
+            statsChartMode = mode;
+            const bBtn = document.getElementById('stats-mode-bars');
+            const cBtn = document.getElementById('stats-mode-cum');
+            if (bBtn && cBtn) {
+                if (mode === 'BARS') {
+                    bBtn.className = 'px-3 py-1.5 rounded-xl text-xs font-bold bg-theme-accent text-theme-accentText';
+                    cBtn.className = 'px-3 py-1.5 rounded-xl text-xs font-bold bg-theme-bg text-theme-muted border border-theme-border';
+                } else {
+                    cBtn.className = 'px-3 py-1.5 rounded-xl text-xs font-bold bg-theme-accent text-theme-accentText';
+                    bBtn.className = 'px-3 py-1.5 rounded-xl text-xs font-bold bg-theme-bg text-theme-muted border border-theme-border';
+                }
+            }
+            renderStatsView();
+        }
+
+        function showChartTooltip(evt, htmlContent) {
+            const tip = document.getElementById('chart-tooltip');
+            if (!tip) return;
+            tip.innerHTML = htmlContent;
+            tip.style.display = 'block';
+            moveChartTooltip(evt);
+        }
+
+        function moveChartTooltip(evt) {
+            const tip = document.getElementById('chart-tooltip');
+            if (!tip || tip.style.display === 'none') return;
+            const x = Math.min(window.innerWidth - 270, evt.clientX + 14);
+            const y = Math.min(window.innerHeight - 90, evt.clientY + 14);
+            tip.style.left = `${Math.max(8, x)}px`;
+            tip.style.top = `${Math.max(8, y)}px`;
+        }
+
+        function hideChartTooltip() {
+            const tip = document.getElementById('chart-tooltip');
+            if (tip) tip.style.display = 'none';
+        }
+
+        function renderStatsView() {
+            const compEl = document.getElementById('annual-comparison-chart');
+            const heatEl = document.getElementById('property-heatmap-container');
+            const cardStatsEl = document.getElementById('payment-card-stats-container');
+            if (!compEl || !heatEl || !cardStatsEl) return;
+
+            const canSeeIncome = canUserSeeTotalIncome();
+            const monthsData = Array.from({ length: 12 }, (_, mIdx) => {
+                const prefix = `${selectedYear}-${String(mIdx + 1).padStart(2, '0')}`;
+                const txs = appState.transactions.filter(t =>
+                    t.date && t.date.startsWith(prefix) &&
+                    (selectedPropertyId === 'ALL' || t.propertyId === selectedPropertyId)
+                );
+                const inc = txs.filter(t => t.type === 'INCOME' && t.isPaid !== false).reduce((s, t) => s + t.amount, 0);
+                const exp = txs.filter(t => t.type === 'EXPENSE').reduce((s, t) => s + t.amount, 0);
+                const sav = getMonthSavingsEntry(prefix).amount;
+                return { mIdx, label: MONTH_SHORT[mIdx], prefix, inc, exp, sav, net: inc - exp };
+            });
+
+            const w = 760, h = 220, padL = 16, padR = 16, padT = 18, padB = 28;
+            const plotW = w - padL - padR, plotH = h - padT - padB;
+            const stepX = plotW / 12;
+
+            if (statsChartMode === 'CUMULATIVE') {
+                let cum = 0;
+                const series = monthsData.map(m => {
+                    cum += (canSeeIncome ? m.inc : 0) - m.exp + m.sav;
+                    return { ...m, cum };
+                });
+                const vals = series.map(s => s.cum);
+                const minV = Math.min(0, ...vals);
+                const maxV = Math.max(1, ...vals);
+                const span = Math.max(1, maxV - minV);
+                const pts = series.map((s, i) => {
+                    const x = padL + i * stepX + stepX / 2;
+                    const y = padT + (1 - (s.cum - minV) / span) * plotH;
+                    return `${x.toFixed(1)},${y.toFixed(1)}`;
+                });
+                const zeroY = padT + (1 - (0 - minV) / span) * plotH;
+                const circles = series.map((s, i) => {
+                    const x = padL + i * stepX + stepX / 2;
+                    const y = padT + (1 - (s.cum - minV) / span) * plotH;
+                    const tip = `<strong>${selectedYear}. ${s.label}</strong><br>Halmozott: ${formatMoney(s.cum)}<br>Kiadás: ${formatMoney(s.exp)}`;
+                    return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5" fill="var(--accent)" class="cursor-pointer" onmousemove="moveChartTooltip(event)" onmouseenter="showChartTooltip(event, '${escapeJsSingle(tip)}')" onmouseleave="hideChartTooltip()"></circle>
+                            <text x="${x.toFixed(1)}" y="${h - 7}" text-anchor="middle" fill="var(--text-muted)" font-size="10" font-family="JetBrains Mono">${s.label}</text>`;
+                }).join('');
+                compEl.innerHTML = `<svg viewBox="0 0 ${w} ${h}" class="w-full h-full">
+                    <line x1="${padL}" y1="${zeroY.toFixed(1)}" x2="${w - padR}" y2="${zeroY.toFixed(1)}" stroke="var(--border-color)" stroke-dasharray="4 4"></line>
+                    <polyline fill="none" stroke="var(--color-green)" stroke-width="3" points="${pts.join(' ')}"></polyline>
+                    ${circles}
+                </svg>`;
+            } else {
+                const maxVal = Math.max(1, ...monthsData.map(m => Math.max(canSeeIncome ? m.inc : 0, m.exp, m.sav)));
+                const bars = monthsData.map((m, i) => {
+                    const baseX = padL + i * stepX + 4;
+                    const bw = Math.max(5, (stepX - 12) / (canSeeIncome ? 3 : 2));
+                    const incH = canSeeIncome ? (m.inc / maxVal) * plotH : 0;
+                    const expH = (m.exp / maxVal) * plotH;
+                    const savH = (m.sav / maxVal) * plotH;
+                    const tip = `<strong>${selectedYear}. ${m.label}</strong>${canSeeIncome ? `<br>Bevétel: ${formatMoney(m.inc)}` : ''}<br>Kiadás: ${formatMoney(m.exp)}<br>Megtakarítás: ${formatMoney(m.sav)}`;
+                    const incRect = canSeeIncome
+                        ? `<rect x="${baseX.toFixed(1)}" y="${(padT + plotH - incH).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(incH, 1).toFixed(1)}" rx="2" fill="var(--color-green)" opacity="0.85"></rect>`
+                        : '';
+                    const expX = canSeeIncome ? baseX + bw + 2 : baseX;
+                    const savX = expX + bw + 2;
+                    return `<g class="cursor-pointer" onmousemove="moveChartTooltip(event)" onmouseenter="showChartTooltip(event, '${escapeJsSingle(tip)}')" onmouseleave="hideChartTooltip()">
+                        ${incRect}
+                        <rect x="${expX.toFixed(1)}" y="${(padT + plotH - expH).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(expH, 1).toFixed(1)}" rx="2" fill="var(--color-red)" opacity="0.85"></rect>
+                        <rect x="${savX.toFixed(1)}" y="${(padT + plotH - savH).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(savH, 1).toFixed(1)}" rx="2" fill="var(--accent)" opacity="0.9"></rect>
+                        <text x="${(padL + i * stepX + stepX / 2).toFixed(1)}" y="${h - 7}" text-anchor="middle" fill="var(--text-muted)" font-size="10" font-family="JetBrains Mono">${m.label}</text>
+                    </g>`;
+                }).join('');
+                compEl.innerHTML = `<svg viewBox="0 0 ${w} ${h}" class="w-full h-full">${bars}</svg>`;
+            }
+
+            const metric = document.getElementById('heatmap-metric-select')?.value || 'EXPENSE';
+            const matrix = appState.properties.map(p => {
+                const cells = Array.from({ length: 12 }, (_, mIdx) => {
+                    const prefix = `${selectedYear}-${String(mIdx + 1).padStart(2, '0')}`;
+                    const sum = appState.transactions
+                        .filter(t => t.type === 'EXPENSE' && t.propertyId === p.id && t.date && t.date.startsWith(prefix))
+                        .filter(t => metric === 'EXPENSE' ? true : metric === 'UNPAID' ? t.isPaid === false : t.isPaid !== false)
+                        .reduce((s, t) => s + (Number(t.amount) || 0), 0);
+                    return { mIdx, prefix, sum };
+                });
+                return { prop: p, cells };
+            });
+            const maxHeat = Math.max(1, ...matrix.flatMap(r => r.cells.map(c => c.sum)));
+            const headerCells = MONTH_SHORT.map(m => `<th class="py-1.5 px-1 text-center font-mono text-[10px] text-theme-muted">${m}</th>`).join('');
+            const bodyRows = matrix.map(row => {
+                const tds = row.cells.map(c => {
+                    const intensity = c.sum > 0 ? Math.max(0.14, Math.min(0.95, c.sum / maxHeat)) : 0.04;
+                    const bg = metric === 'UNPAID'
+                        ? `rgba(246, 70, 93, ${intensity.toFixed(2)})`
+                        : `rgba(var(--glow-rgb), ${intensity.toFixed(2)})`;
+                    const tip = `<strong>${escapeHtml(row.prop.name)} • ${MONTH_SHORT[c.mIdx]}</strong><br>${formatMoney(c.sum)}`;
+                    return `<td class="p-1"><button type="button" onclick="selectPropertyTab('${escapeJsSingle(row.prop.id)}'); selectMonthTab(${c.mIdx}); switchMainTab('overview');"
+                        onmousemove="moveChartTooltip(event)" onmouseenter="showChartTooltip(event, '${escapeJsSingle(tip)}')" onmouseleave="hideChartTooltip()"
+                        style="background:${bg};"
+                        class="heatmap-cell w-full h-9 rounded-lg border border-theme-border/60 font-mono text-[10px] font-bold text-theme-text flex items-center justify-center">${c.sum > 0 ? Math.round(c.sum / 1000) + 'k' : '·'}</button></td>`;
+                }).join('');
+                return `<tr><td class="py-1.5 px-2 text-xs font-bold text-theme-text whitespace-nowrap">${escapeHtml(row.prop.icon)} ${escapeHtml(row.prop.name)}</td>${tds}</tr>`;
+            }).join('');
+            heatEl.innerHTML = `<table class="w-full border-collapse"><thead><tr><th class="text-left py-1.5 px-2 text-[10px] text-theme-muted">Ingatlan</th>${headerCells}</tr></thead><tbody>${bodyRows}</tbody></table>`;
+
+            const periodTxs = getPeriodTransactions().filter(t => t.type === 'EXPENSE');
+            const totalExp = Math.max(1, periodTxs.reduce((s, t) => s + (Number(t.amount) || 0), 0));
+            const byCard = {};
+            const byMethod = {};
+            periodTxs.forEach(t => {
+                const card = getPaymentCardById(t.paymentCardId);
+                const cKey = card ? `${card.name}${card.last4 ? ' ••' + card.last4 : ''}` : 'Kártya nélkül / Egyéb';
+                byCard[cKey] = (byCard[cKey] || 0) + t.amount;
+                const mKey = t.paymentMethod || 'CARD';
+                byMethod[mKey] = (byMethod[mKey] || 0) + t.amount;
+            });
+            const cardEntries = Object.entries(byCard).sort((a, b) => b[1] - a[1]);
+            const methodLabels = { CARD: '💳 Bankkártya', DIRECT_DEBIT: '🔄 Csoportos beszedés', TRANSFER: '🏦 Átutalás', CASH: '💵 Készpénz', SZEP: '🎫 SZÉP' };
+            cardStatsEl.innerHTML = cardEntries.map(([label, amt]) => {
+                const pct = (amt / totalExp) * 100;
+                return `<div class="bg-theme-bg border border-theme-border rounded-xl p-2.5 space-y-1">
+                    <div class="flex justify-between text-xs"><span class="font-semibold text-theme-text truncate">${escapeHtml(label)}</span><span class="font-mono font-bold text-theme-accent">${formatMoney(amt)} (${pct.toFixed(0)}%)</span></div>
+                    <div class="w-full h-1.5 bg-theme-card rounded-full overflow-hidden"><div class="h-full bg-theme-accent" style="width:${pct.toFixed(1)}%"></div></div>
+                </div>`;
+            }).join('') + `<div class="pt-2 border-t border-theme-border/60 flex flex-wrap gap-1.5">${
+                Object.entries(byMethod).map(([k, v]) => `<span class="px-2 py-1 rounded-lg bg-theme-bg border border-theme-border text-[11px] font-mono text-theme-muted">${escapeHtml(methodLabels[k] || k)}: <strong class="text-theme-text">${formatMoney(v)}</strong></span>`).join('')
+            }</div>`;
+        }
+
         function showToast(message, type = 'info') {
             const container = document.getElementById('toast-container');
             const toast = document.createElement('div');
@@ -5099,6 +6251,111 @@
                 setTimeout(() => toast.remove(), 260);
             }, 3200);
         }
+    
+        function getFirebaseConfig() {
+            const endpoint = typeof getFirebaseEndpoint === 'function' ? getFirebaseEndpoint() : '';
+            return { url: endpoint };
+        }
+
+        let firebasePollTimer = null;
+        let firebaseSyncInFlight = false;
+        function startFirebaseLiveSync(intervalMs = 20000) {
+            if (firebasePollTimer) clearInterval(firebasePollTimer);
+            firebasePollTimer = setInterval(async () => {
+                if (document.hidden || firebaseSyncInFlight) return;
+                const cfg = getFirebaseConfig();
+                if (!cfg || !cfg.url) return;
+                try {
+                    firebaseSyncInFlight = true;
+                    if (typeof pullStateFromFirebase === 'function') {
+                        await pullStateFromFirebase(false);
+                    }
+                } catch (_) {
+                } finally {
+                    firebaseSyncInFlight = false;
+                }
+            }, intervalMs);
+            document.addEventListener('visibilitychange', () => {
+                if (!document.hidden && !firebaseSyncInFlight && typeof pullStateFromFirebase === 'function') {
+                    firebaseSyncInFlight = true;
+                    Promise.resolve(pullStateFromFirebase(false)).finally(() => { firebaseSyncInFlight = false; });
+                }
+            });
+        }
+
+        if (typeof startFirebaseLiveSync === 'function') { startFirebaseLiveSync(); }
     </script>
+
+    <script>
+      (function () {
+        const KEY = 'hk_v34_layout_preset_v1';
+        const LABELS = {
+          auto: 'Auto',
+          mobile: 'Mobil',
+          'pc-1080': 'PC 1080×768',
+          pc: 'PC Általános',
+          uw: '3440×1440',
+          full: 'Teljes'
+        };
+        function resolve(mode) {
+          if (mode && mode !== 'auto') return mode;
+          const w = window.innerWidth || 1360;
+          if (w <= 640) return 'mobile';
+          if (w <= 1180) return 'pc-1080';
+          if (w >= 2560) return 'uw';
+          return 'pc';
+        }
+        function apply(mode, save = true) {
+          const chosen = LABELS[mode] ? mode : 'auto';
+          const resolved = resolve(chosen);
+          document.documentElement.setAttribute('data-hk-layout', chosen);
+          document.documentElement.setAttribute('data-hk-resolved', resolved);
+          document.querySelectorAll('[data-hk-layout]').forEach(btn => {
+            btn.setAttribute('aria-pressed', String(btn.dataset.hkLayout === chosen));
+          });
+          const lbl = document.getElementById('hk-layout-label');
+          if (lbl) lbl.textContent = chosen === 'auto' ? `Auto (${LABELS[resolved]})` : LABELS[chosen];
+          if (save) { try { localStorage.setItem(KEY, chosen); } catch (_) {} }
+          updateArrows();
+        }
+        function updateArrows() {
+          document.querySelectorAll('.hk-scroll-strip').forEach(strip => {
+            const box = strip.querySelector('[id$="-tabs-container"]');
+            const prev = strip.querySelector('[data-hk-dir="-1"]');
+            const next = strip.querySelector('[data-hk-dir="1"]');
+            if (!box || !prev || !next) return;
+            const max = Math.max(0, box.scrollWidth - box.clientWidth);
+            const hasOverflow = max > 4;
+            prev.hidden = !hasOverflow;
+            next.hidden = !hasOverflow;
+            prev.disabled = box.scrollLeft <= 2;
+            next.disabled = box.scrollLeft >= max - 2;
+          });
+        }
+        document.addEventListener('click', (e) => {
+          const lbtn = e.target.closest('[data-hk-layout]');
+          if (lbtn) { apply(lbtn.dataset.hkLayout, true); return; }
+          const sbtn = e.target.closest('[data-hk-scroll-target]');
+          if (sbtn) {
+            const box = document.getElementById(sbtn.dataset.hkScrollTarget);
+            const dir = Number(sbtn.dataset.hkDir || 1);
+            if (box) box.scrollBy({ left: dir * 220, behavior: 'smooth' });
+          }
+        });
+        document.querySelectorAll('[id$="-tabs-container"]').forEach(box => {
+          box.addEventListener('scroll', updateArrows, { passive: true });
+        });
+        window.addEventListener('resize', () => {
+          const cur = document.documentElement.getAttribute('data-hk-layout') || 'auto';
+          if (cur === 'auto') apply('auto', false);
+          else updateArrows();
+        });
+        let saved = 'auto';
+        try { saved = localStorage.getItem(KEY) || 'auto'; } catch (_) {}
+        apply(saved, false);
+        setTimeout(updateArrows, 200);
+      })();
+    </script>
+
 </body>
 </html>
