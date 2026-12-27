@@ -2015,8 +2015,16 @@
                         <div class="flex flex-wrap items-center justify-between gap-2">
                             <div>
                                 <h2 class="text-base font-bold text-theme-text">🏷️ Kiadások Csoportok Szerint (Iskola, Befektetés, Javítás, Rezsi...)</h2>
-                                <p class="text-xs text-theme-muted">Az éppen kiválasztott ingatlan és időszak csoportosított bontása</p>
+                                <p class="text-xs text-theme-muted">Válassz rendezést, majd kattints egy csoportra a hozzá tartozó tételek megtekintéséhez.</p>
                             </div>
+                            <label class="text-xs text-theme-muted flex items-center gap-2">Csoportok rendezése
+                                <select id="group-breakdown-sort" onchange="setGroupBreakdownSort(this.value)" class="bg-theme-bg border border-theme-border rounded-lg px-2 py-1.5 text-theme-text">
+                                    <option value="amount_desc">Összeg: csökkenő</option>
+                                    <option value="amount_asc">Összeg: növekvő</option>
+                                    <option value="name_asc">Név: A–Z</option>
+                                    <option value="name_desc">Név: Z–A</option>
+                                </select>
+                            </label>
                         </div>
                         <div id="group-breakdown-cards" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5"></div>
                     </div>
@@ -2033,6 +2041,17 @@
                             <div id="donut-chart-container" class="md:col-span-5 flex items-center justify-center min-h-[190px]"></div>
                             <div id="category-breakdown-list" class="md:col-span-7 space-y-2 max-h-60 overflow-y-auto pr-1"></div>
                         </div>
+                    </div>
+
+                    <div id="breakdown-detail-panel" class="hidden bg-theme-card border border-theme-accent/40 rounded-2xl p-5 space-y-3">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                                <h3 id="breakdown-detail-title" class="text-sm font-bold text-theme-text">Részletes bontás</h3>
+                                <p id="breakdown-detail-subtitle" class="text-xs text-theme-muted"></p>
+                            </div>
+                            <button type="button" onclick="closeBreakdownDetail()" class="px-3 py-1.5 rounded-lg border border-theme-border bg-theme-bg text-xs font-semibold text-theme-text">Bezárás ✕</button>
+                        </div>
+                        <div id="breakdown-detail-content" class="overflow-x-auto"></div>
                     </div>
 
                     <div class="bg-theme-card border border-theme-border rounded-2xl p-5">
@@ -2054,7 +2073,19 @@
                             <span>Összesített Kiadási &amp; Bevételi Napló</span>
                             <span id="journal-count-badge" class="text-xs font-mono px-2.5 py-0.5 rounded-full bg-theme-accent/15 text-theme-accent">0 tétel</span>
                         </h2>
-                        <p class="text-xs text-theme-muted">Kattints bármelyik tételnél a <strong>Fizetve / Fizetetlen</strong> gombra az azonnali állapotváltáshoz!</p>
+                        <p class="text-xs text-theme-muted">A bevételeket és kiadásokat külön összesítve, valamint kategóriánként és csoportonként is átnézheted.</p>
+                        <div id="journal-type-summary" class="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-3">
+                            <button type="button" onclick="openBreakdownDetail('type','EXPENSE')" class="text-left rounded-xl border border-theme-border bg-theme-bg hover:border-theme-red/60 p-3">
+                                <span class="block text-xs text-theme-muted">Összes kiadás – részletek</span>
+                                <strong id="journal-expense-total" class="block text-lg font-mono text-theme-red">0 Ft</strong>
+                                <span class="text-[11px] text-theme-muted">Kattints a kiadási tételek átnézéséhez</span>
+                            </button>
+                            <button type="button" onclick="openBreakdownDetail('type','INCOME')" class="text-left rounded-xl border border-theme-border bg-theme-bg hover:border-theme-green/60 p-3">
+                                <span class="block text-xs text-theme-muted">Összes bevétel – részletek</span>
+                                <strong id="journal-income-total" class="block text-lg font-mono text-theme-green">0 Ft</strong>
+                                <span class="text-[11px] text-theme-muted">Kattints a bevételi tételek átnézéséhez</span>
+                            </button>
+                        </div>
                     </div>
                     <div class="flex flex-wrap items-center gap-2">
                         <label class="flex items-center gap-1.5 text-xs text-theme-muted bg-theme-bg border border-theme-border rounded-xl px-2.5 py-1.5">
@@ -6004,6 +6035,8 @@
             renderGroupBreakdownCards(groupExpenseMap, allExp);
             renderBudgetBars(catExpenseMap, multiplier);
             renderDonutChartAndList(catExpenseMap, allExp);
+            renderJournalTypeSummary();
+            if (activeBreakdownSelection) renderBreakdownDetail();
             renderCashflowSvg(periodTxs);
             renderJournalOnly();
             renderBillsView();
@@ -6081,11 +6114,96 @@
             tbody.innerHTML = rowsHtml + totalRow;
         }
 
+        let groupBreakdownSort = 'amount_desc';
+        let activeBreakdownSelection = null;
+
+        function setGroupBreakdownSort(value) {
+            groupBreakdownSort = ['amount_desc','amount_asc','name_asc','name_desc'].includes(value) ? value : 'amount_desc';
+            const sel = document.getElementById('group-breakdown-sort');
+            if (sel) sel.value = groupBreakdownSort;
+            renderAll();
+        }
+
+        function openBreakdownDetail(kind, value) {
+            activeBreakdownSelection = { kind, value };
+            renderBreakdownDetail();
+        }
+
+        function closeBreakdownDetail() {
+            activeBreakdownSelection = null;
+            const panel = document.getElementById('breakdown-detail-panel');
+            if (panel) panel.classList.add('hidden');
+        }
+
+        function renderBreakdownDetail() {
+            const panel = document.getElementById('breakdown-detail-panel');
+            const title = document.getElementById('breakdown-detail-title');
+            const subtitle = document.getElementById('breakdown-detail-subtitle');
+            const content = document.getElementById('breakdown-detail-content');
+            if (!panel || !activeBreakdownSelection) return;
+            const { kind, value } = activeBreakdownSelection;
+            let rows = getPeriodTransactions();
+            let heading = '';
+            if (kind === 'type') {
+                rows = rows.filter(t => t.type === value);
+                heading = value === 'EXPENSE' ? 'Kiadások részletes listája' : 'Bevételek részletes listája';
+            } else if (kind === 'group') {
+                rows = rows.filter(t => t.type === 'EXPENSE' && (t.groupLabel || 'Egyéb') === value);
+                heading = `Kiadási csoport: ${value}`;
+            } else if (kind === 'category') {
+                rows = rows.filter(t => t.type === 'EXPENSE' && t.categoryId === value);
+                heading = `Kategória: ${getCategoryById(value).name}`;
+            }
+            rows.sort((a,b) => String(b.date || '').localeCompare(String(a.date || '')));
+            const total = rows.reduce((sum,t) => sum + (Number(t.amount) || 0), 0);
+            title.textContent = heading;
+            subtitle.textContent = `${rows.length} tétel • Összesen: ${formatMoney(total)} • A kiválasztott ingatlan és időszak szerint`;
+            if (!rows.length) {
+                content.innerHTML = '<p class="text-xs text-theme-muted py-5 text-center">Ehhez a bontáshoz nincs rögzített tétel a kiválasztott időszakban.</p>';
+            } else {
+                content.innerHTML = `
+                    <table class="w-full min-w-[620px] text-xs">
+                        <thead><tr class="text-theme-muted border-b border-theme-border text-left">
+                            <th class="p-2">Dátum</th><th class="p-2">Megnevezés / Partner</th><th class="p-2">Csoport</th><th class="p-2">Kategória</th><th class="p-2 text-right">Összeg</th><th class="p-2">Állapot</th>
+                        </tr></thead>
+                        <tbody>${rows.map(t => {
+                            const cat = getCategoryById(t.categoryId);
+                            const prop = getPropertyById(t.propertyId);
+                            return `<tr class="border-b border-theme-border/50 hover:bg-theme-bg/70">
+                                <td class="p-2 whitespace-nowrap">${escapeHtml(t.date || '')}</td>
+                                <td class="p-2"><div class="font-semibold text-theme-text">${escapeHtml(t.partner || 'Névtelen tétel')}</div><div class="text-theme-muted">${escapeHtml(prop.name || '')}${t.note ? ' • ' + escapeHtml(t.note) : ''}</div></td>
+                                <td class="p-2">${escapeHtml(t.groupLabel || 'Egyéb')}</td>
+                                <td class="p-2">${escapeHtml(cat.icon || '')} ${escapeHtml(cat.name || '')}</td>
+                                <td class="p-2 text-right font-mono font-bold ${t.type === 'INCOME' ? 'text-theme-green' : 'text-theme-red'}">${formatMoney(t.amount)}</td>
+                                <td class="p-2">${t.isPaid === false ? '⏳ Fizetetlen' : '✓ Fizetve'}</td>
+                            </tr>`;
+                        }).join('')}</tbody>
+                    </table>`;
+            }
+            panel.classList.remove('hidden');
+            panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+
+        function renderJournalTypeSummary() {
+            const rows = getPeriodTransactions();
+            const expenses = rows.filter(t => t.type === 'EXPENSE').reduce((n,t) => n + (Number(t.amount) || 0), 0);
+            const incomes = rows.filter(t => t.type === 'INCOME').reduce((n,t) => n + (Number(t.amount) || 0), 0);
+            const expEl = document.getElementById('journal-expense-total');
+            const incEl = document.getElementById('journal-income-total');
+            if (expEl) expEl.textContent = formatMoney(expenses);
+            if (incEl) incEl.textContent = formatMoney(incomes);
+        }
+
         function renderGroupBreakdownCards(groupExpenseMap, totalExp) {
             const container = document.getElementById('group-breakdown-cards');
             if (!container) return;
 
-            const entries = Object.entries(groupExpenseMap).sort((a, b) => b[1] - a[1]);
+            const entries = Object.entries(groupExpenseMap).sort((a, b) => {
+                if (groupBreakdownSort === 'amount_asc') return a[1] - b[1];
+                if (groupBreakdownSort === 'name_asc') return a[0].localeCompare(b[0], 'hu');
+                if (groupBreakdownSort === 'name_desc') return b[0].localeCompare(a[0], 'hu');
+                return b[1] - a[1];
+            });
             if (entries.length === 0) {
                 container.innerHTML = `<p class="text-xs text-theme-muted col-span-full py-3 text-center">Még nincs csoportosított kiadás ebben az időszakban.</p>`;
                 return;
@@ -6094,7 +6212,8 @@
             container.innerHTML = entries.map(([grpName, val]) => {
                 const pct = totalExp > 0 ? (val / totalExp) * 100 : 0;
                 return `
-                    <div data-group="${escapeHtml(grpName)}" onclick="filterByGroupChip(this.dataset.group)"
+                    <div data-group="${escapeHtml(grpName)}" onclick="openBreakdownDetail('group', this.dataset.group)"
+                        role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openBreakdownDetail('group',this.dataset.group)}"
                         class="cursor-pointer bg-theme-bg border border-theme-border hover:border-theme-accent/50 rounded-xl p-3 space-y-1.5 transition">
                         <div class="flex items-center justify-between gap-1">
                             <span class="text-xs font-bold text-theme-text truncate">🏷️ ${escapeHtml(grpName)}</span>
@@ -6288,7 +6407,7 @@
                 const pct = ((val / totalExpense) * 100).toFixed(1);
                 const segColor = sanitizeColor(cat.color);
                 return `
-                    <div class="flex items-center justify-between gap-2 bg-theme-bg/70 hover:bg-theme-cardHover border border-theme-border/60 rounded-xl px-3 py-2 text-xs">
+                    <button type="button" onclick="openBreakdownDetail('category','${escapeJsSingle(catId)}')" class="w-full text-left flex items-center justify-between gap-2 bg-theme-bg/70 hover:bg-theme-cardHover border border-theme-border/60 rounded-xl px-3 py-2 text-xs">
                         <div class="flex items-center gap-2 min-w-0">
                             <span class="w-3 h-3 rounded-full shrink-0" style="background-color: ${segColor}"></span>
                             <span class="truncate font-medium text-theme-text">${escapeHtml(cat.icon)} ${escapeHtml(cat.name)}</span>
@@ -6297,7 +6416,7 @@
                             <span class="text-theme-muted">${pct}%</span>
                             <span class="font-bold text-theme-text">${formatMoney(val)}</span>
                         </div>
-                    </div>
+                    </button>
                 `;
             }).join('');
         }
