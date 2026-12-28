@@ -7980,7 +7980,7 @@
                   <td class="py-2 pr-3">${fmtNum(t.fee || 0, 2)} USDC</td>
                   <td class="py-2 pr-3 whitespace-nowrap">${pnlHtml}</td>
                   <td class="py-2 pr-3 text-theme-muted">${escapeHtml(t.note || '—')}</td>
-                  <td class="py-2"><button type="button" onclick="crDeleteTrade('${t.id}')" class="px-2 py-1 rounded bg-theme-bg border border-theme-border text-rose-300 hover:bg-rose-500/20">Törlés</button></td>
+                  <td class="py-2 whitespace-nowrap space-x-1"><button type="button" onclick="crEditTrade('${t.id}')" class="px-2 py-1 rounded bg-theme-bg border border-theme-border text-amber-300 hover:bg-amber-400/15">Szerk.</button><button type="button" onclick="crDeleteTrade('${t.id}')" class="px-2 py-1 rounded bg-theme-bg border border-theme-border text-rose-300 hover:bg-rose-500/20">Törlés</button></td>
                 </tr>
               `;
             }).join('');
@@ -8220,78 +8220,173 @@
           if (p > 0 && tot > 0 && q) q.value = (tot / p).toFixed(6);
         };
         window.crCalcFromQty = function () { crCalcFromPrice(); };
-        window.crResetOrderForm = function () {
-          const d = document.getElementById('cr-order-date');
-          if (d) d.value = new Date().toISOString().slice(0, 16);
-          ['cr-order-price', 'cr-order-total', 'cr-order-qty', 'cr-order-note'].forEach(id => {
-            const el = document.getElementById(id); if (el) el.value = '';
-          });
-          const f = document.getElementById('cr-order-fee'); if (f) f.value = '0.00';
-        };
-        window.crSubmitOrder = function (e) {
-          e.preventDefault();
-          const c = ensureCryptoState();
-          const pair = (document.getElementById('cr-order-pair')?.value || c.selectedPair || 'BTC/USDC').toUpperCase().trim();
-          const type = document.getElementById('cr-order-type')?.value || 'Limit';
-          let price = Number(document.getElementById('cr-order-price')?.value || 0);
-          const base = parseBaseAsset(pair);
-          if (!price && c.livePrices[base]) price = c.livePrices[base];
-          let qty = Number(document.getElementById('cr-order-qty')?.value || 0);
-          const totalInput = Number(document.getElementById('cr-order-total')?.value || 0);
-          if (!qty && totalInput > 0 && price > 0) qty = totalInput / price;
-          const total = qty * price;
-          const fee = Number(document.getElementById('cr-order-fee')?.value || 0);
-          const feeCcy = document.getElementById('cr-order-fee-ccy')?.value || 'USDC';
-          const dateVal = (document.getElementById('cr-order-date')?.value || new Date().toISOString().slice(0, 16)).replace('T', ' ');
-          const note = (document.getElementById('cr-order-note')?.value || '').trim();
-          if (!price || !qty) return;
+        let crEditingOpenOrderId = null;
+        let crEditingTradeId = null;
 
-          if (c.orderMode === 'OPEN') {
-            c.openOrders.unshift({ id: 'cr_o_' + Date.now(), side: c.orderSide, type, pair, price, qty, total, fee, stopPrice: price, trailPct: 1, note });
-          } else {
-            c.trades.push({ id: 'cr_t_' + Date.now(), date: dateVal, side: c.orderSide, type, pair, price, qty, total, fee, feeCcy, note });
+        function crSetFormEditingBadge(text) {
+          const btn = document.getElementById('cr-submit-btn');
+          if (!btn) return;
+          if (text) {
+            btn.dataset.origText = btn.dataset.origText || btn.textContent;
+            btn.textContent = text;
+          } else if (btn.dataset.origText) {
+            btn.textContent = btn.dataset.origText;
           }
-          saveModulesState();
-          crResetOrderForm();
-          renderCrypto();
+        }
+
+        window.crResetOrderForm = function () {
+          crEditingOpenOrderId = null;
+          crEditingTradeId = null;
+          crSetFormEditingBadge(null);
+          const priceEl = document.getElementById('cr-order-price');
+          const totalEl = document.getElementById('cr-order-total');
+          const qtyEl = document.getElementById('cr-order-qty');
+          const feeEl = document.getElementById('cr-order-fee');
+          const noteEl = document.getElementById('cr-order-note');
+          if (priceEl) priceEl.value = '';
+          if (totalEl) totalEl.value = '';
+          if (qtyEl) qtyEl.value = '';
+          if (feeEl) feeEl.value = '0.00';
+          if (noteEl) noteEl.value = '';
+          const dtEl = document.getElementById('cr-order-date');
+          if (dtEl) {
+            const now = new Date();
+            now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+            dtEl.value = now.toISOString().slice(0, 16);
+          }
+          if (typeof crUpdateOrderPreview === 'function') crUpdateOrderPreview();
         };
-        window.crApproveOpenOrder = function (id) {
-          const c = ensureCryptoState();
-          const idx = c.openOrders.findIndex(o => o.id === id);
-          if (idx === -1) return;
-          const o = c.openOrders.splice(idx, 1)[0];
-          c.trades.push({
-            id: 'cr_t_' + Date.now(),
-            date: new Date().toISOString().slice(0, 16).replace('T', ' '),
-            side: o.side, type: o.type, pair: o.pair, price: o.price, qty: o.qty, total: o.total,
-            fee: o.fee || 0, feeCcy: 'USDC', note: o.note || 'Jóváhagyott nyitott megbízás'
-          });
-          saveModulesState();
-          renderCrypto();
-        };
+
         window.crEditOpenOrder = function (id) {
-          const c = ensureCryptoState();
-          const o = c.openOrders.find(x => x.id === id);
-          if (!o) return;
-          crSetOrderMode('OPEN');
-          crSetOrderSide(o.side);
-          document.getElementById('cr-order-pair').value = o.pair;
-          document.getElementById('cr-order-type').value = o.type;
-          document.getElementById('cr-order-price').value = o.price;
-          document.getElementById('cr-order-qty').value = o.qty;
-          document.getElementById('cr-order-total').value = o.total;
-          document.getElementById('cr-order-note').value = o.note || '';
-          c.openOrders = c.openOrders.filter(x => x.id !== id);
-          saveModulesState();
+          const cr = ensureCryptoState();
+          const order = (cr.openOrders || []).find(o => o.id === id);
+          if (!order) return;
+
+          crEditingTradeId = null;
+          crEditingOpenOrderId = order.id;
+
+          if (typeof crSetOrderMode === 'function') crSetOrderMode('OPEN');
+          if (typeof crSetOrderSide === 'function') crSetOrderSide(order.side || 'BUY');
+
+          const typeEl = document.getElementById('cr-order-type');
+          const pairEl = document.getElementById('cr-order-pair');
+          const priceEl = document.getElementById('cr-order-price');
+          const totalEl = document.getElementById('cr-order-total');
+          const qtyEl = document.getElementById('cr-order-qty');
+          const feeEl = document.getElementById('cr-order-fee');
+          const feeCcyEl = document.getElementById('cr-order-fee-ccy');
+          const dateEl = document.getElementById('cr-order-date');
+          const noteEl = document.getElementById('cr-order-note');
+
+          if (typeEl) typeEl.value = order.type || 'Limit';
+          if (pairEl) pairEl.value = order.pair || 'BTC/USDC';
+          if (priceEl) priceEl.value = order.price ?? '';
+          if (totalEl) totalEl.value = order.total ?? '';
+          if (qtyEl) qtyEl.value = order.qty ?? '';
+          if (feeEl) feeEl.value = order.fee ?? 0;
+          if (feeCcyEl && order.feeCcy) feeCcyEl.value = order.feeCcy;
+          if (dateEl && order.date) dateEl.value = String(order.date).slice(0, 16);
+          if (noteEl) noteEl.value = order.note || '';
+
+          crSetFormEditingBadge('Nyitott megbízás módosításának mentése');
+          if (typeof crUpdateOrderPreview === 'function') crUpdateOrderPreview();
+          document.getElementById('cr-order-price')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        };
+
+        window.crEditTrade = function (id) {
+          const cr = ensureCryptoState();
+          const trade = (cr.trades || []).find(t => t.id === id);
+          if (!trade) return;
+
+          crEditingOpenOrderId = null;
+          crEditingTradeId = trade.id;
+
+          if (typeof crSetOrderMode === 'function') crSetOrderMode('FILLED');
+          if (typeof crSetOrderSide === 'function') crSetOrderSide(trade.side || 'BUY');
+
+          const typeEl = document.getElementById('cr-order-type');
+          const pairEl = document.getElementById('cr-order-pair');
+          const priceEl = document.getElementById('cr-order-price');
+          const totalEl = document.getElementById('cr-order-total');
+          const qtyEl = document.getElementById('cr-order-qty');
+          const feeEl = document.getElementById('cr-order-fee');
+          const feeCcyEl = document.getElementById('cr-order-fee-ccy');
+          const dateEl = document.getElementById('cr-order-date');
+          const noteEl = document.getElementById('cr-order-note');
+
+          if (typeEl) typeEl.value = trade.type || 'Limit';
+          if (pairEl) pairEl.value = trade.pair || 'BTC/USDC';
+          if (priceEl) priceEl.value = trade.price ?? '';
+          if (totalEl) totalEl.value = trade.total ?? '';
+          if (qtyEl) qtyEl.value = trade.qty ?? '';
+          if (feeEl) feeEl.value = trade.fee ?? 0;
+          if (feeCcyEl && trade.feeCcy) feeCcyEl.value = trade.feeCcy;
+          if (dateEl && trade.date) dateEl.value = String(trade.date).slice(0, 16);
+          if (noteEl) noteEl.value = trade.note || '';
+
+          crSetFormEditingBadge('Teljesített kötés módosításának mentése');
+          if (typeof crUpdateOrderPreview === 'function') crUpdateOrderPreview();
+          document.getElementById('cr-order-price')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        };
+
+        window.crSubmitOrder = function (e) {
+          if (e) e.preventDefault();
+          const cr = ensureCryptoState();
+          cr.openOrders = cr.openOrders || [];
+          cr.trades = cr.trades || [];
+
+          const mode = (window.crOrderMode || (document.getElementById('cr-mode-open')?.className.includes('amber-400') ? 'OPEN' : 'FILLED'));
+          const side = (window.crOrderSide || (document.getElementById('cr-side-sell')?.className.includes('rose') ? 'SELL' : 'BUY'));
+          const type = document.getElementById('cr-order-type')?.value || 'Limit';
+          const pair = (document.getElementById('cr-order-pair')?.value || 'BTC/USDC').trim().toUpperCase();
+          const price = parseFloat(document.getElementById('cr-order-price')?.value) || 0;
+          let qty = parseFloat(document.getElementById('cr-order-qty')?.value) || 0;
+          let total = parseFloat(document.getElementById('cr-order-total')?.value) || 0;
+          if (!qty && total && price) qty = total / price;
+          if (!total && qty && price) total = qty * price;
+          const fee = parseFloat(document.getElementById('cr-order-fee')?.value) || 0;
+          const feeCcy = document.getElementById('cr-order-fee-ccy')?.value || 'USDC';
+          const date = document.getElementById('cr-order-date')?.value || new Date().toISOString().slice(0, 16);
+          const note = (document.getElementById('cr-order-note')?.value || '').trim();
+
+          if (!pair || price <= 0 || qty <= 0) return;
+
+          if (mode === 'OPEN') {
+            const payload = {
+              id: crEditingOpenOrderId || ('cr_ord_' + Date.now()),
+              side, type, pair, price, qty, total, fee, feeCcy, date, note
+            };
+            const idx = cr.openOrders.findIndex(o => o.id === payload.id);
+            if (idx >= 0) cr.openOrders[idx] = { ...cr.openOrders[idx], ...payload };
+            else cr.openOrders.push(payload);
+
+            if (crEditingTradeId) {
+              cr.trades = cr.trades.filter(t => t.id !== crEditingTradeId);
+            }
+          } else {
+            const payload = {
+              id: crEditingTradeId || ('cr_tr_' + Date.now()),
+              side, type, pair, price, qty, total, fee, feeCcy, date, note
+            };
+            const idx = cr.trades.findIndex(t => t.id === payload.id);
+            if (idx >= 0) cr.trades[idx] = { ...cr.trades[idx], ...payload };
+            else cr.trades.push(payload);
+
+            if (crEditingOpenOrderId) {
+              cr.openOrders = cr.openOrders.filter(o => o.id !== crEditingOpenOrderId);
+            }
+          }
+
+          crEditingOpenOrderId = null;
+          crEditingTradeId = null;
+          crSetFormEditingBadge(null);
+
+          if (typeof saveModState === 'function') saveModState();
+          else if (typeof saveState === 'function') saveState();
           renderCrypto();
         };
-        window.crDeleteOpenOrder = function (id) {
-          const c = ensureCryptoState();
-          c.openOrders = c.openOrders.filter(x => x.id !== id);
-          saveModulesState();
-          renderCrypto();
-        };
-        window.crDeleteTrade = function (id) {
+
+window.crDeleteTrade = function (id) {
           const c = ensureCryptoState();
           c.trades = c.trades.filter(x => x.id !== id);
           saveModulesState();
