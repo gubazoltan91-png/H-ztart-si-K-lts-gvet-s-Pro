@@ -910,6 +910,10 @@
                     <span>🔔 Emlékeztető</span>
                 </button>
 
+                <button type="button" id="hk-undo-btn" onclick="undoLastAction()" disabled title="Utolsó művelet visszavonása (Ctrl+Z)"
+                    class="px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 disabled:opacity-40 border border-amber-500/40 text-amber-200 text-xs font-bold flex items-center justify-center gap-1.5">
+                    <span>↩️ Visszalépés</span>
+                </button>
                 <button type="button" onclick="openPrintModal()" class="px-3 py-2 rounded-xl bg-theme-border/70 hover:bg-theme-border text-theme-text text-xs font-bold flex items-center justify-center gap-1.5">
                     <span>🖨️ Nyomtatás</span>
                 </button>
@@ -2645,6 +2649,24 @@
                                 <input type="checkbox" id="perm-patti-audit" class="w-4 h-4 accent-theme-accent">
                             </label>
                         </div>
+
+                        <div id="admin-module-access-box" class="bg-theme-bg border border-theme-accent/40 rounded-2xl p-4 space-y-3">
+                            <div class="flex items-center justify-between gap-2">
+                                <h3 class="text-sm font-bold text-theme-accent">🧩 Modul-láthatóság felhasználónként (Patti &amp; többiek)</h3>
+                                <span class="text-[10px] font-mono text-theme-muted">Admin vezérlés</span>
+                            </div>
+                            <p class="text-xs text-theme-muted">Állítsd be, mely fő modulokat láthatja Patti és az esetlegesen hozzáadott új felhasználók.</p>
+                            <div class="flex flex-wrap gap-2">
+                                <input type="text" id="admin-new-user-name" placeholder="Új felhasználó neve (pl. Anna)"
+                                    class="flex-1 min-w-[160px] bg-theme-card border border-theme-border rounded-xl px-3 py-1.5 text-xs text-theme-text">
+                                <input type="text" id="admin-new-user-pin" maxlength="8" inputmode="numeric" placeholder="PIN (pl. 2222)"
+                                    class="w-28 bg-theme-card border border-theme-border rounded-xl px-3 py-1.5 text-xs font-mono text-theme-text">
+                                <button type="button" onclick="adminAddCustomUser()"
+                                    class="px-3 py-1.5 rounded-xl bg-theme-accent text-theme-accentText text-xs font-bold">+ Felhasználó</button>
+                            </div>
+                            <div id="admin-users-module-matrix" class="space-y-2.5"></div>
+                        </div>
+
 
                         <div class="bg-theme-bg border border-theme-border rounded-2xl p-4 space-y-3">
                             <h3 class="text-sm font-bold text-theme-accent">🛒 Havi Vásárlási Összegkeret &amp; 💎 Megtakarítás (Admin)</h3>
@@ -4746,9 +4768,11 @@
         // =========================================================================
         // FIZETETT / FIZETETLEN ÁLLAPOTVÁLTÁS & GYORS CSOPORTVÁLTÁS
         // =========================================================================
-        function toggleTransactionPaidStatus(txId) {
+        function applyTransactionPaidStatusToggle(txId) {
             const tx = appState.transactions.find(t => t.id === txId);
             if (!tx) return;
+
+            pushUndoSnapshot(tx.isPaid !== false ? 'Fizetetlenre állítás' : 'Befizetve jelölés');
 
             tx.isPaid = !tx.isPaid;
             tx.paidBy = tx.isPaid ? currentUserKey : null;
@@ -4763,7 +4787,24 @@
 
             saveState();
             renderAll();
-            showToast(tx.isPaid ? `✓ FIZETVE (${tx.partner})` : `⏳ Visszaállítva FIZETETLEN állapotra`, tx.isPaid ? 'success' : 'info');
+            showToast(tx.isPaid ? `✓ FIZETVE (${tx.partner}) – Visszalépéssel visszavonható` : `⏳ Visszaállítva FIZETETLEN állapotra`, tx.isPaid ? 'success' : 'info');
+        }
+
+        function toggleTransactionPaidStatus(txId) {
+            const tx = appState.transactions.find(t => t.id === txId);
+            if (!tx) return;
+
+            const currentlyPaid = tx.isPaid !== false;
+            if (!currentlyPaid) {
+                const propName = getPropertyById(tx.propertyId).name;
+                openConfirmModal(
+                    'Befizetés megerősítése',
+                    `Biztosan kifizetted ezt a tételt: „${tx.partner || 'Tétel'}” (${formatMoney(tx.amount)} • ${propName})?`,
+                    () => applyTransactionPaidStatusToggle(txId)
+                );
+                return;
+            }
+            applyTransactionPaidStatusToggle(txId);
         }
 
         function quickChangeTransactionGroup(txId, newGroup) {
@@ -10675,5 +10716,257 @@ window.crDeleteTrade = function (id) {
 })();
 </script>
 
+<script>
+// =========================================================================
+// VISSZALÉPÉS (UNDO) STACK & FELHASZNÁLÓI MODUL-JOGOSULTSÁGOK
+// =========================================================================
+const HK_UNDO_STACK = [];
+const HK_UNDO_MAX = 25;
+const HK_MODULE_DEFS = [
+    { id: 'household', label: '1. Háztartás' },
+    { id: 'business',  label: '2. Vállalkozás' },
+    { id: 'crypto',    label: '3. Kripto' },
+    { id: 'palinka',   label: '4. Pálesz' }
+];
+
+function updateUndoButtonUI() {
+    const btn = document.getElementById('hk-undo-btn');
+    if (!btn) return;
+    btn.disabled = HK_UNDO_STACK.length === 0;
+    btn.title = HK_UNDO_STACK.length > 0
+        ? `Utolsó művelet visszavonása: ${HK_UNDO_STACK[HK_UNDO_STACK.length - 1].label} (${HK_UNDO_STACK.length})`
+        : 'Nincs visszavonható művelet';
+}
+
+function pushUndoSnapshot(label = 'Művelet') {
+    try {
+        const snap = {
+            label,
+            ts: Date.now(),
+            stateJson: JSON.stringify(appState)
+        };
+        HK_UNDO_STACK.push(snap);
+        if (HK_UNDO_STACK.length > HK_UNDO_MAX) HK_UNDO_STACK.shift();
+        updateUndoButtonUI();
+    } catch (e) {}
+}
+
+function undoLastAction() {
+    if (HK_UNDO_STACK.length === 0) {
+        showToast('Nincs visszavonható művelet.', 'info');
+        return;
+    }
+    const snap = HK_UNDO_STACK.pop();
+    try {
+        const restored = normalizeImportedState(JSON.parse(snap.stateJson));
+        restored.updatedAt = Date.now();
+        restored.updatedBy = currentUserKey || restored.updatedBy || 'Zoli';
+        appState = restored;
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+        scheduleFirebasePush();
+        applySkin(appState.skin);
+        populateAllSelects();
+        renderAll();
+        if (isCurrentUserAdmin() && activeMainTab === 'settings') loadAdminSettingsUI();
+        updateUndoButtonUI();
+        showToast(`↩️ Visszavonva: ${snap.label}`, 'success');
+    } catch (e) {
+        showToast('Nem sikerült visszavonni a műveletet.', 'error');
+    }
+}
+
+document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
+        const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
+        if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+        if (HK_UNDO_STACK.length > 0) {
+            e.preventDefault();
+            undoLastAction();
+        }
+    }
+});
+
+function ensureUserModulePermissions() {
+    appState.moduleAccess = appState.moduleAccess && typeof appState.moduleAccess === 'object' ? appState.moduleAccess : {};
+    const users = appState.users || {};
+    Object.keys(users).forEach(uKey => {
+        const u = users[uKey];
+        if (!u) return;
+        if (u.role === 'ADMIN') {
+            appState.moduleAccess[uKey] = { household: true, business: true, crypto: true, palinka: true };
+        } else if (!appState.moduleAccess[uKey]) {
+            appState.moduleAccess[uKey] = { household: true, business: false, crypto: false, palinka: true };
+        }
+    });
+}
+
+function isUserAllowedModule(userKey, modId) {
+    if (!userKey) return true;
+    const u = appState.users?.[userKey];
+    if (u?.role === 'ADMIN') return true;
+    ensureUserModulePermissions();
+    const map = appState.moduleAccess[userKey] || {};
+    return map[modId] !== false;
+}
+
+function applyUserModuleVisibility() {
+    ensureUserModulePermissions();
+    const switcher = document.getElementById('hk-module-switcher');
+    if (!switcher || !currentUserKey) return;
+    let firstAllowed = null;
+    HK_MODULE_DEFS.forEach(m => {
+        const allowed = isUserAllowedModule(currentUserKey, m.id);
+        const btn = switcher.querySelector(`[data-module-btn="${m.id}"]`);
+        if (btn) btn.classList.toggle('hidden', !allowed);
+        if (allowed && !firstAllowed) firstAllowed = m.id;
+    });
+    const activeMod = document.documentElement.getAttribute('data-hk-active-module') || 'household';
+    if (!isUserAllowedModule(currentUserKey, activeMod) && firstAllowed && typeof switchTopModule === 'function') {
+        switchTopModule(firstAllowed);
+    }
+}
+
+function renderModuleAccessMatrix() {
+    const box = document.getElementById('admin-users-module-matrix');
+    if (!box || !isCurrentUserAdmin()) return;
+    ensureUserModulePermissions();
+    const userKeys = Object.keys(appState.users || {});
+    box.innerHTML = userKeys.map(uKey => {
+        const u = appState.users[uKey];
+        const isAdmin = u.role === 'ADMIN';
+        const perm = appState.moduleAccess[uKey] || {};
+        const checksHtml = HK_MODULE_DEFS.map(m => {
+            const checked = isAdmin ? true : (perm[m.id] !== false);
+            return `
+                <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-theme-bg border border-theme-border text-xs cursor-pointer ${isAdmin ? 'opacity-60' : ''}">
+                    <input type="checkbox" data-mod-user="${escapeHtml(uKey)}" data-mod-id="${m.id}" ${checked ? 'checked' : ''} ${isAdmin ? 'disabled' : ''} class="accent-theme-accent">
+                    <span>${m.label}</span>
+                </label>
+            `;
+        }).join('');
+        const delBtn = (!isAdmin && uKey !== 'Patti')
+            ? `<button type="button" onclick="adminDeleteCustomUser('${escapeJsSingle(uKey)}')" class="px-2 py-1 rounded-lg bg-theme-red/15 text-theme-red text-[11px] font-bold">Törlés</button>`
+            : '';
+        return `
+            <div class="bg-theme-card border border-theme-border rounded-xl p-3 space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                    <span class="text-xs font-bold text-theme-text">${escapeHtml(u.badge || '👤')} ${escapeHtml(u.name)} <span class="text-[10px] font-mono text-theme-muted">(${escapeHtml(u.role)})</span></span>
+                    ${delBtn}
+                </div>
+                <div class="flex flex-wrap gap-1.5">${checksHtml}</div>
+            </div>
+        `;
+    }).join('');
+}
+
+function saveModuleAccessFromUI() {
+    if (!isCurrentUserAdmin()) return;
+    ensureUserModulePermissions();
+    const inputs = document.querySelectorAll('#admin-users-module-matrix input[type="checkbox"][data-mod-user]');
+    inputs.forEach(inp => {
+        const uKey = inp.getAttribute('data-mod-user');
+        const modId = inp.getAttribute('data-mod-id');
+        if (!uKey || !modId || appState.users[uKey]?.role === 'ADMIN') return;
+        appState.moduleAccess[uKey] = appState.moduleAccess[uKey] || { household: true, business: false, crypto: false, palinka: false };
+        appState.moduleAccess[uKey][modId] = !!inp.checked;
+    });
+}
+
+async function adminAddCustomUser() {
+    if (!isCurrentUserAdmin()) return;
+    const nameInp = document.getElementById('admin-new-user-name');
+    const pinInp = document.getElementById('admin-new-user-pin');
+    const rawName = (nameInp?.value || '').trim();
+    const rawPin = (pinInp?.value || '').trim();
+    if (!rawName || rawPin.length < 4) {
+        showToast('Add meg a felhasználó nevét és legalább 4 számjegyű PIN-t!', 'error');
+        return;
+    }
+    const safeKey = rawName.replace(/[^a-zA-Z0-9áéíóöőúüűÁÉÍÓÖŐÚÜŰ_-]/g, '');
+    if (!safeKey || appState.users[safeKey]) {
+        showToast('Érvénytelen vagy már létező felhasználónév!', 'error');
+        return;
+    }
+    pushUndoSnapshot('Új felhasználó hozzáadása');
+    appState.users[safeKey] = {
+        name: safeKey,
+        role: 'USER',
+        pin: await hashPinValue(rawPin),
+        badge: '👤'
+    };
+    appState.moduleAccess = appState.moduleAccess || {};
+    appState.moduleAccess[safeKey] = { household: true, business: false, crypto: false, palinka: false };
+    nameInp.value = '';
+    pinInp.value = '';
+    logAudit('ADMIN', 'Új felhasználó létrehozva', `${safeKey} (USER)`);
+    saveState();
+    renderLoginUserCards();
+    renderModuleAccessMatrix();
+    showToast(`Új felhasználó létrehozva: ${safeKey}`, 'success');
+}
+
+function adminDeleteCustomUser(userKey) {
+    if (!isCurrentUserAdmin() || !userKey || userKey === 'Zoli' || userKey === 'Patti') return;
+    pushUndoSnapshot('Felhasználó törlése');
+    delete appState.users[userKey];
+    if (appState.moduleAccess) delete appState.moduleAccess[userKey];
+    logAudit('DELETE', 'Felhasználó törölve', `${userKey}`);
+    saveState();
+    renderLoginUserCards();
+    renderModuleAccessMatrix();
+    showToast(`Felhasználó törölve: ${userKey}`, 'info');
+}
+
+const _origRenderLoginUserCards = typeof renderLoginUserCards === 'function' ? renderLoginUserCards : null;
+if (_origRenderLoginUserCards) {
+    renderLoginUserCards = function() {
+        const container = document.getElementById('login-user-cards');
+        if (!container) return;
+        const keys = Object.keys(appState.users || {});
+        const users = keys.map(k => appState.users[k]).filter(Boolean);
+        container.innerHTML = users.map(u => {
+            const active = selectedLoginUser === u.name;
+            return `
+                <button type="button" onclick="selectUserForLogin('${escapeJsSingle(u.name)}')"
+                    class="p-4 rounded-2xl border-2 text-left transition flex flex-col gap-1 ${
+                        active ? 'bg-theme-accent/15 border-theme-accent shadow-lg' : 'bg-theme-bg border-theme-border hover:border-theme-accent/40'
+                    }">
+                    <div class="flex items-center justify-between">
+                        <span class="text-2xl">${escapeHtml(u.badge || '👤')}</span>
+                        <span class="text-[10px] font-mono font-bold px-2 py-0.5 rounded ${u.role === 'ADMIN' ? 'bg-theme-accent text-theme-accentText' : 'bg-blue-500/20 text-blue-300'}">${escapeHtml(u.role)}</span>
+                    </div>
+                    <span class="text-base font-extrabold text-theme-text mt-1">${escapeHtml(u.name)}</span>
+                    <span class="text-[11px] text-theme-muted">${u.role === 'ADMIN' ? 'Adminisztrátor' : 'Háztartási felhasználó'}</span>
+                </button>
+            `;
+        }).join('');
+        const lbl = document.getElementById('login-selected-user-label');
+        if (lbl) lbl.textContent = selectedLoginUser;
+        const activeUserObj = appState.users[selectedLoginUser];
+        const hint = document.getElementById('login-hint-label');
+        if (hint && activeUserObj) {
+            const defaultPin = selectedLoginUser === 'Zoli' ? '1234' : (selectedLoginUser === 'Patti' ? '0000' : '');
+            hint.textContent = (defaultPin && activeUserObj.pin === defaultPin) ? `Alap PIN: ${defaultPin}` : 'Egyéni PIN beállítva';
+        }
+    };
+}
+
+const _origLoadAdminSettingsUI = typeof loadAdminSettingsUI === 'function' ? loadAdminSettingsUI : null;
+if (_origLoadAdminSettingsUI) {
+    loadAdminSettingsUI = function() {
+        _origLoadAdminSettingsUI();
+        renderModuleAccessMatrix();
+    };
+}
+
+const _origRenderAll = typeof renderAll === 'function' ? renderAll : null;
+if (_origRenderAll) {
+    renderAll = function() {
+        _origRenderAll();
+        applyUserModuleVisibility();
+        updateUndoButtonUI();
+    };
+}
+</script>
 </body>
 </html>
