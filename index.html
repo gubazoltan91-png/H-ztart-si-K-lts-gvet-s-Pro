@@ -910,7 +910,7 @@
                     <span>🔔 Emlékeztető</span>
                 </button>
 
-                <button type="button" id="hk-undo-btn" onclick="undoLastAction()" disabled title="Utolsó művelet visszavonása (Ctrl+Z)"
+                <button type="button" id="hk-undo-btn" onclick="undoActiveAction()" disabled title="Utolsó művelet visszavonása (Ctrl+Z)"
                     class="px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 disabled:opacity-40 border border-amber-500/40 text-amber-200 text-xs font-bold flex items-center justify-center gap-1.5">
                     <span>↩️ Visszalépés</span>
                 </button>
@@ -945,6 +945,8 @@
                     class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap flex items-center gap-1.5 bg-theme-accent text-theme-accentText shadow">
                     <span>📊 Áttekintés &amp; Napló</span>
                 </button>
+
+                <button type="button" id="nav-tab-shopping" onclick="switchMainTab('shopping')" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap flex items-center gap-1.5 text-theme-muted hover:text-theme-text bg-theme-card/60 border border-theme-border"><span>🛒 Bevásárlólista</span></button>
 
                 <button type="button" id="nav-tab-bills" onclick="switchMainTab('bills')"
                     class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap flex items-center gap-1.5 text-theme-muted hover:text-theme-text bg-theme-card/60 border border-theme-border">
@@ -1003,6 +1005,7 @@
                 <button type="button" data-module-btn="household" onclick="switchTopModule('household')" class="hk-mod-btn px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold border border-theme-accent bg-theme-accent text-theme-accentText transition">1. Háztartás</button>
                 <button type="button" data-module-btn="business" onclick="switchTopModule('business')" class="hk-mod-btn px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold border border-theme-border bg-theme-card text-theme-text hover:border-theme-accent transition">2. Vállalkozás</button>
                 <button type="button" data-module-btn="crypto" onclick="switchTopModule('crypto')" class="hk-mod-btn px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold border border-theme-border bg-theme-card text-theme-text hover:border-theme-accent transition">3. Kripto</button>
+                
                 <button type="button" data-module-btn="palinka" onclick="switchTopModule('palinka')" class="hk-mod-btn px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold border border-theme-border bg-theme-card text-theme-text hover:border-theme-accent transition">4. Pálesz</button>
             </div>
             <div class="flex items-center gap-2 text-[11px] text-theme-muted">
@@ -1719,7 +1722,39 @@
     <!-- ========================================================================= -->
     <!-- FŐ TARTALOM                                                               -->
     <!-- ========================================================================= -->
-    <main class="flex-1 max-w-7xl w-full mx-auto px-3.5 sm:px-6 py-4 space-y-5">
+    <section id="view-shopping" class="hidden max-w-7xl mx-auto px-3.5 sm:px-6 py-5 space-y-5">
+ <div class="relative overflow-hidden rounded-3xl border border-theme-accent/30 bg-gradient-to-br from-theme-card via-theme-card to-theme-accent/10 p-5 sm:p-7 shadow-xl">
+  <div class="absolute -right-10 -top-12 w-44 h-44 rounded-full bg-theme-accent/10 blur-2xl pointer-events-none"></div>
+  <div class="relative flex flex-wrap justify-between gap-4 items-center">
+   <div><div class="text-xs font-bold tracking-[.22em] text-theme-accent uppercase mb-2">Okos háztartási tervező</div><h2 class="text-2xl sm:text-3xl font-black text-theme-text">🛒 Bevásárlólista</h2><p class="text-sm text-theme-muted mt-1">Több lista, gyors pipálás, naptárba helyezés és havi ismétlés.</p></div>
+   <div class="flex gap-2"><button onclick="shopCreateList()" class="rounded-xl px-4 py-3 bg-theme-accent text-theme-accentText font-extrabold shadow-lg">＋ Új lista</button><button onclick="shopPrint()" class="rounded-xl px-4 py-3 border border-theme-border bg-theme-bg/70 font-bold">🖨️ Nyomtatás</button></div>
+  </div>
+ </div>
+ <div class="grid grid-cols-1 lg:grid-cols-[280px_1fr] gap-4">
+  <aside class="bg-theme-card border border-theme-border rounded-2xl p-3 space-y-2"><div class="font-bold text-theme-text px-2">Saját listáim</div><div id="shop-list-nav" class="space-y-2"></div></aside>
+  <div class="bg-theme-card border border-theme-border rounded-2xl p-4 space-y-4 min-w-0">
+   <div class="flex flex-wrap justify-between items-center gap-2"><div><h3 id="shop-active-title" class="text-lg font-bold">Válassz listát</h3><div id="shop-progress" class="text-xs text-theme-muted"></div></div><div class="flex gap-2"><button onclick="shopRenameList()" class="px-3 py-2 rounded-lg border border-theme-border text-xs">Átnevezés</button><button onclick="shopDeleteList()" class="px-3 py-2 rounded-lg border border-rose-500/40 text-rose-400 text-xs">Lista törlése</button></div></div>
+   <div class="rounded-2xl border border-theme-accent/25 bg-theme-accent/5 p-3 sm:p-4 space-y-3">
+    <div class="flex items-center justify-between gap-2"><div><div class="font-bold text-sm text-theme-text">📅 Lista időzítése</div><div class="text-xs text-theme-muted">A kiválasztott lista naptárbejegyzésként is megjelenhet.</div></div><span class="text-[10px] rounded-full px-2 py-1 bg-theme-accent/10 text-theme-accent font-bold">OPCIONÁLIS</span></div>
+    <div class="grid grid-cols-1 sm:grid-cols-[1fr_auto_auto] gap-3 items-end">
+     <label class="text-xs text-theme-muted">Bevásárlás napja<input id="shop-date" type="date" class="block w-full mt-1 bg-theme-bg border border-theme-border rounded-xl px-3 py-2 text-sm" onchange="shopSaveSchedule()"></label>
+     <label class="flex items-center gap-2 text-xs text-theme-text pb-2"><input id="shop-calendar" type="checkbox" onchange="shopSaveSchedule()" class="w-4 h-4 accent-emerald-500"> Naptárba kérem</label>
+     <label class="flex items-center gap-2 text-xs text-theme-text pb-2"><input id="shop-monthly" type="checkbox" onchange="shopSaveSchedule()" class="w-4 h-4 accent-emerald-500"> Minden hónapban ismétlődjön</label>
+    </div><div id="shop-schedule-status" class="text-[11px] text-theme-muted">Válassz dátumot, majd kapcsold be a naptárbejegyzést.</div>
+   </div>
+   <form onsubmit="shopAddItem(event)" class="grid grid-cols-1 sm:grid-cols-[1fr_100px_130px_auto] gap-2">
+    <input id="shop-item-name" required placeholder="Mit kell megvenni?" class="min-w-0 bg-theme-bg border border-theme-border rounded-xl px-3 py-2">
+    <input id="shop-item-qty" placeholder="Mennyiség" class="bg-theme-bg border border-theme-border rounded-xl px-3 py-2">
+    <input id="shop-item-note" placeholder="Megjegyzés / márka" class="bg-theme-bg border border-theme-border rounded-xl px-3 py-2">
+    <button class="rounded-xl px-4 py-2 bg-theme-accent text-theme-accentText font-bold">＋ Hozzáadás</button>
+   </form>
+   <div class="flex flex-wrap gap-2 items-center justify-between"><div id="shop-summary" class="text-sm text-theme-muted"></div><div class="flex gap-2"><button onclick="shopClearDone()" class="px-3 py-2 rounded-lg border border-theme-border text-xs">Pipáltak törlése</button><button onclick="shopToggleDoneVisibility()" id="shop-toggle-done" class="px-3 py-2 rounded-lg border border-theme-border text-xs">Pipáltak mutatása</button></div></div>
+   <div id="shop-items" class="space-y-2"></div>
+  </div>
+ </div>
+</section>
+
+<main class="flex-1 max-w-7xl w-full mx-auto px-3.5 sm:px-6 py-4 space-y-5">
 
         <!-- 1. NÉZET: ÁTTEKINTÉS, INGATLAN ÖSSZEHASONLÍTÁS ÉS TRANZAKCIÓS NAPLÓ -->
         <div id="view-overview" class="space-y-5">
@@ -3202,7 +3237,9 @@
                     updateLastBackupLabel();
                     renderLoginUserCards();
                     if (currentUserKey) {
+                        const __hkScrollY = window.scrollY;
                         renderAll();
+                        requestAnimationFrame(() => window.scrollTo({ top: __hkScrollY, left: window.scrollX, behavior: 'auto' }));
                         if (activeMainTab === 'settings' && isCurrentUserAdmin()) loadAdminSettingsUI();
                     }
                 } finally {
@@ -4320,7 +4357,7 @@
             }
 
             activeMainTab = tab;
-            const views = ['overview', 'bills', 'calendar', 'reminders', 'ocr', 'stats', 'audit', 'settings'];
+            const views = ['overview', 'shopping', 'bills', 'calendar', 'reminders', 'ocr', 'stats', 'audit', 'settings'];
             views.forEach(v => {
                 const viewEl = document.getElementById(`view-${v}`);
                 const btnEl = document.getElementById(`nav-tab-${v}`);
@@ -4640,6 +4677,19 @@
         }
 
         function renderRemindersView() {
+            // Régi verzió: minden havi részlethez külön értesítést készített.
+            // Az azonos ismétlődő sorozatból csak az első értesítést tartjuk meg.
+            const recurringSeen = new Set();
+            const beforeRecurringCleanup = appState.reminders.length;
+            appState.reminders = appState.reminders.filter(r => {
+                const match = String(r.title || '').match(/^(?:🔁\s*)?(.+?)\s*\(\d+\/\d+\.\s*hó/i);
+                if (!match) return true;
+                const key = match[1].trim().toLowerCase();
+                if (recurringSeen.has(key)) return false;
+                recurringSeen.add(key);
+                return true;
+            });
+            if (appState.reminders.length !== beforeRecurringCleanup) saveState();
             const unread = getUnreadRemindersForCurrentUser();
             const deletedAlerts = getUnacknowledgedDeletedRemindersForSender();
             const totalBadgeCount = unread.length + deletedAlerts.length;
@@ -5122,19 +5172,24 @@
                     updatedBy: currentUserKey || 'Zoli'
                 });
 
-                if (addToCalendarReminders) {
+                // Ismétlődő tételhez csak EGY összefoglaló értesítést hozunk létre,
+                // nem minden havi részlethez külön értesítést (így nem telik meg a lista).
+                if (addToCalendarReminders && idx === 0) {
                     appState.reminders.push({
-                        id: 'rem_' + Date.now() + '_' + idx + '_' + Math.random().toString(36).slice(2, 6),
+                        id: 'rem_series_' + tplId,
                         sender: currentUserKey || 'Zoli',
                         recipient: 'Mindketten',
                         propertyId,
-                        title: `🔁 ${partner} ${partText}`.trim(),
+                        title: `🔁 ${partner} – havi ismétlődő tétel`.trim(),
                         date: occDate,
                         time: '09:00',
                         amount,
                         priority: 'IMPORTANT',
                         groupLabel,
-                        note: fullNote || `Ismétlődő tétel vége: ${endDate}`,
+                        note: `Havonta ismétlődik ${startDate}-tól ${endDate}-ig, minden hónap ${dayOfMonth}. napján. A havi tételek a naplóban külön szerepelnek.`,
+                        recurrence: 'MONTHLY',
+                        recurrenceEndDate: endDate,
+                        seriesTemplateId: tplId,
                         isDone: installmentPaid,
                         doneBy: installmentPaid ? currentUserKey : null,
                         readBy: currentUserKey ? [currentUserKey] : [],
@@ -6803,7 +6858,12 @@
             document.getElementById('selected-day-title').textContent = iso || '—';
             const container = document.getElementById('selected-day-items');
             const txs = appState.transactions.filter(t => t.date === iso && (selectedPropertyId === 'ALL' || t.propertyId === selectedPropertyId));
-            const rems = appState.reminders.filter(r => r.status !== 'DELETED_BY_RECIPIENT' && r.date === iso && (selectedPropertyId === 'ALL' || r.propertyId === selectedPropertyId));
+            const rems = appState.reminders.filter(r => {
+                if (r.status === 'DELETED_BY_RECIPIENT' || (selectedPropertyId !== 'ALL' && r.propertyId && r.propertyId !== selectedPropertyId)) return false;
+                if (r.date === iso) return true;
+                if (r.recurrence !== 'MONTHLY' || !r.date || iso < r.date || (r.recurrenceEndDate && iso > r.recurrenceEndDate)) return false;
+                return Number(iso.slice(8,10)) === Number(r.date.slice(8,10));
+            });
             const [yStr, mStr, dStr] = (iso || '').split('-');
             const dNum = parseInt(dStr, 10) || 0;
             const daysInMonth = (yStr && mStr) ? new Date(Number(yStr), Number(mStr), 0).getDate() : 31;
@@ -7615,7 +7675,8 @@
           },
           business: { entries: [] },
           crypto: { positions: [] },
-          palinka: { batches: [] }
+          palinka: { batches: [] },
+          shopping: { lists: [], activeListId: null }
         };
 
         function loadModulesState() {
@@ -7628,7 +7689,8 @@
               access: Object.assign({}, DEFAULT_MODS.access, parsed.access || {}),
               business: Object.assign({ entries: [] }, parsed.business || {}),
               crypto: Object.assign({ positions: [] }, parsed.crypto || {}),
-              palinka: Object.assign({ batches: [] }, parsed.palinka || {})
+              palinka: Object.assign({ batches: [] }, parsed.palinka || {}),
+              shopping: Object.assign({ lists: [], activeListId: null }, parsed.shopping || {})
             };
           } catch (_) {
             return structuredClone(DEFAULT_MODS);
@@ -8536,6 +8598,7 @@ window.crDeleteTrade = function (id) {
           renderBusiness();
           renderCrypto();
           renderPalinka();
+          if (typeof renderShopping === 'function') renderShopping();
         }
 
         window.exportModulesBundle = function () {
@@ -8561,6 +8624,176 @@ window.crDeleteTrade = function (id) {
           renderAllModules();
           const savedMod = modState.activeModule || 'household';
           if (savedMod !== 'household') switchTopModule(savedMod);
+        });
+
+        // Bevásárlólista modul
+        let shopUndo = [];
+        let shopShowDone = true;
+        let shopEditingId = null;
+        function shopSnapshot(label) {
+          shopUndo.push({label, state: JSON.stringify(modState.shopping)});
+          if (shopUndo.length > 40) shopUndo.shift();
+        }
+        function shopActive() {
+          const sh = modState.shopping || (modState.shopping = {lists:[],activeListId:null});
+          let list = sh.lists.find(x => x.id === sh.activeListId);
+          if (!list && sh.lists.length) { list = sh.lists[0]; sh.activeListId = list.id; }
+          return list || null;
+        }
+        function shopEscape(v) { return String(v ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+        function shopCreateList() {
+          const name = prompt('Az új bevásárlólista neve:', 'Heti bevásárlás');
+          if (!name || !name.trim()) return;
+          shopSnapshot('Lista létrehozása');
+          const list = {id:'sh_'+Date.now()+'_'+Math.random().toString(36).slice(2,6), name:name.trim(), items:[], createdAt:Date.now(), scheduleDate:'', calendar:false, monthly:false};
+          modState.shopping.lists.unshift(list); modState.shopping.activeListId=list.id;
+          saveModulesState(); renderShopping();
+        }
+        function shopRenameList() {
+          const l=shopActive(); if(!l) return;
+          const name=prompt('Lista új neve:',l.name); if(!name||!name.trim()) return;
+          shopSnapshot('Lista átnevezése'); l.name=name.trim(); saveModulesState(); renderShopping();
+        }
+        function shopDeleteList() {
+          const l=shopActive(); if(!l) return;
+          if(!confirm('Biztosan törlöd a teljes listát és minden tételét?')) return;
+          shopSnapshot('Lista törlése'); modState.shopping.lists=modState.shopping.lists.filter(x=>x.id!==l.id);
+          modState.shopping.activeListId=modState.shopping.lists[0]?.id||null;
+          appState.reminders=(appState.reminders||[]).filter(r=>r.id!=='shop_rem_'+l.id); saveState(); saveModulesState(); renderShopping();
+        }
+        function shopSelectList(id) { modState.shopping.activeListId=id; saveModulesState(); renderShopping(); }
+        function shopAddItem(e) {
+          e.preventDefault(); const l=shopActive(); if(!l) { shopCreateList(); return; }
+          const name=document.getElementById('shop-item-name').value.trim(); if(!name)return;
+          shopSnapshot('Tétel hozzáadása');
+          l.items.push({id:'shi_'+Date.now()+'_'+Math.random().toString(36).slice(2,5),name,qty:document.getElementById('shop-item-qty').value.trim(),note:document.getElementById('shop-item-note').value.trim(),done:false});
+          e.target.reset(); saveModulesState(); renderShopping();
+        }
+        function shopToggleItem(id) { const l=shopActive(),it=l?.items.find(x=>x.id===id); if(!it)return; shopSnapshot(it.done?'Tétel visszajelölése':'Tétel kipipálása'); it.done=!it.done; saveModulesState(); renderShopping(); }
+        function shopEditItem(id) {
+          const l=shopActive(),it=l?.items.find(x=>x.id===id); if(!it)return;
+          const name=prompt('Tétel neve:',it.name); if(name===null)return; if(!name.trim())return;
+          const qty=prompt('Mennyiség:',it.qty||''); if(qty===null)return;
+          const note=prompt('Megjegyzés / márka:',it.note||''); if(note===null)return;
+          shopSnapshot('Tétel módosítása'); Object.assign(it,{name:name.trim(),qty:qty.trim(),note:note.trim()}); saveModulesState(); renderShopping();
+        }
+        function shopDeleteItem(id) { const l=shopActive(); if(!l)return; shopSnapshot('Tétel törlése'); l.items=l.items.filter(x=>x.id!==id); saveModulesState(); renderShopping(); }
+        function shopClearDone() { const l=shopActive(); if(!l)return; const n=l.items.filter(x=>x.done).length; if(!n)return; if(!confirm(`${n} kipipált tétel törlése?`))return; shopSnapshot('Pipált tételek törlése'); l.items=l.items.filter(x=>!x.done); saveModulesState(); renderShopping(); }
+        function shopSaveSchedule() {
+          const l=shopActive(); if(!l)return;
+          shopSnapshot('Lista időzítésének módosítása');
+          l.scheduleDate=document.getElementById('shop-date')?.value||'';
+          l.calendar=!!document.getElementById('shop-calendar')?.checked;
+          l.monthly=!!document.getElementById('shop-monthly')?.checked;
+          if(l.calendar && l.scheduleDate) {
+            appState.reminders=appState.reminders||[];
+            const rid='shop_rem_'+l.id;
+            const old=appState.reminders.find(r=>r.id===rid);
+            const reminder={id:rid,sender:currentUserKey||'Zoli',recipient:'Mindketten',title:'🛒 '+l.name+(l.monthly?' – havi ismétlődés':''),date:l.scheduleDate,time:'09:00',priority:'NORMAL',groupLabel:'Bevásárlás',note:l.monthly?'Ismétlődő bevásárlólista – minden hónapban.':'Bevásárlólista',isDone:false,readBy:[],createdAt:toISODate(new Date()),updatedAt:Date.now(),recurrence:l.monthly?'MONTHLY':null};
+            if(old) Object.assign(old,reminder); else appState.reminders.push(reminder);
+            saveState();
+          } else {
+            appState.reminders=(appState.reminders||[]).filter(r=>r.id!=='shop_rem_'+l.id); saveState();
+          }
+          saveModulesState();
+          const st=document.getElementById('shop-schedule-status'); if(st)st.textContent=l.calendar?(l.monthly?'A lista havi ismétlődésként van beállítva.':'A lista bekerült a naptárba a kiválasztott napra.'):'A lista nincs a naptárhoz kapcsolva.';
+        }
+        function shopToggleDoneVisibility() { shopShowDone=!shopShowDone; renderShopping(); }
+        function shopUndoLast() {
+          const x=shopUndo.pop(); if(!x){showToast('Nincs visszavonható bevásárlólista-művelet.','info');return;}
+          modState.shopping=JSON.parse(x.state); saveModulesState(); renderShopping(); showToast('Visszavonva: '+x.label,'success');
+        }
+        function renderShopping() {
+          const sh=modState.shopping||(modState.shopping={lists:[],activeListId:null});
+          const nav=document.getElementById('shop-list-nav'); if(!nav)return;
+          const undoBtn=document.getElementById('hk-undo-btn'); if(undoBtn && typeof activeMainTab!=='undefined' && activeMainTab==='shopping'){undoBtn.disabled=shopUndo.length===0;undoBtn.title=shopUndo.length?'Bevásárlólista utolsó műveletének visszavonása':'Nincs visszavonható művelet';}
+          nav.innerHTML=sh.lists.map(l=>`<button onclick="shopSelectList('${l.id}')" class="w-full text-left rounded-xl border px-3 py-3 ${l.id===sh.activeListId?'border-theme-accent bg-theme-accent/10':'border-theme-border bg-theme-bg'}"><div class="font-semibold text-sm">${shopEscape(l.name)}</div><div class="text-[11px] text-theme-muted">${l.items.filter(x=>x.done).length}/${l.items.length} kész</div></button>`).join('') || '<p class="text-xs text-theme-muted p-2">Még nincs lista. Kattints az „Új lista” gombra.</p>';
+          const l=shopActive(), title=document.getElementById('shop-active-title'), prog=document.getElementById('shop-progress'), items=document.getElementById('shop-items');
+          title.textContent=l?l.name:'Nincs kiválasztott lista';
+          const dateEl=document.getElementById('shop-date'), calEl=document.getElementById('shop-calendar'), monEl=document.getElementById('shop-monthly');
+          if(dateEl)dateEl.value=l?.scheduleDate||''; if(calEl)calEl.checked=!!l?.calendar; if(monEl)monEl.checked=!!l?.monthly;
+          const sched=document.getElementById('shop-schedule-status'); if(sched)sched.textContent=!l?'Válassz listát.':l.calendar?(l.monthly?'A lista havi ismétlődésként van beállítva.':'A lista bekerült a naptárba a kiválasztott napra.'):'A lista nincs a naptárhoz kapcsolva.';
+          const total=l?.items.length||0,done=l?.items.filter(x=>x.done).length||0;
+          prog.textContent=l?`${done} / ${total} tétel teljesítve`:'Hozz létre egy új listát.';
+          document.getElementById('shop-summary').textContent=l?`${total-done} hátralévő • ${done} kipipált`:'';
+          document.getElementById('shop-toggle-done').textContent=shopShowDone?'Pipáltak elrejtése':'Pipáltak mutatása';
+          items.innerHTML=l?(l.items.filter(x=>shopShowDone||!x.done).map(it=>`<div class="flex items-center gap-3 p-3 rounded-xl border border-theme-border ${it.done?'opacity-55':''}"><input type="checkbox" ${it.done?'checked':''} onchange="shopToggleItem('${it.id}')" class="w-5 h-5 accent-emerald-500"><div class="min-w-0 flex-1"><div class="font-semibold ${it.done?'line-through text-theme-muted':'text-theme-text'}">${shopEscape(it.name)}</div><div class="text-xs text-theme-muted">${shopEscape(it.qty)} ${it.note?' • '+shopEscape(it.note):''}</div></div><button onclick="shopEditItem('${it.id}')" class="px-2 py-1 text-xs border border-theme-border rounded-lg">Szerkeszt</button><button onclick="shopDeleteItem('${it.id}')" class="px-2 py-1 text-xs text-rose-400 border border-rose-500/30 rounded-lg">Töröl</button></div>`).join('')||'<p class="text-sm text-theme-muted py-6 text-center">A lista üres vagy minden tétel el van rejtve.</p>'):'';
+        }
+        function shopPrint() {
+          const l=shopActive(); if(!l){showToast('Nincs nyomtatható lista.','info');return;}
+          const w=window.open('','_blank'); if(!w){showToast('A böngésző blokkolta a nyomtatási ablakot. Engedélyezd az előugró ablakokat.','error');return;}
+          w.document.write('<!doctype html><html lang="hu"><meta charset="utf-8"><title>'+shopEscape(l.name)+'</title><style>body{font:16px Arial;margin:32px;color:#111}h1{font-size:24px}li{padding:9px 0;border-bottom:1px solid #ddd}.done{text-decoration:line-through;color:#777}.box{display:inline-block;width:17px;height:17px;border:1px solid #333;margin-right:12px;vertical-align:middle}</style><h1>🛒 '+shopEscape(l.name)+'</h1><p>'+new Date().toLocaleDateString('hu-HU')+'</p><ul style="list-style:none;padding:0">'+l.items.map(it=>'<li class="'+(it.done?'done':'')+'"><span class="box">'+(it.done?'✓':'')+'</span>'+shopEscape(it.name)+' — '+shopEscape(it.qty)+' '+shopEscape(it.note)+'</li>').join('')+'</ul></html>');
+          w.document.close(); w.focus(); setTimeout(()=>w.print(),250);
+        }
+        window.undoActiveAction=function(){ if(typeof activeMainTab!=='undefined' && activeMainTab==='shopping') shopUndoLast(); else undoLastAction(); };
+        Object.assign(window,{shopCreateList,shopRenameList,shopDeleteList,shopSelectList,shopAddItem,shopToggleItem,shopEditItem,shopDeleteItem,shopClearDone,shopToggleDoneVisibility,shopPrint,shopUndoLast,shopSaveSchedule});
+        // Binance táblázat / Markdown pipe import
+        function installBinanceImporter() {
+          const panel=document.getElementById('hk-module-crypto'); if(!panel||document.getElementById('cr-binance-import'))return;
+          const box=document.createElement('div'); box.id='cr-binance-import'; box.className='bg-theme-card border border-theme-border rounded-2xl p-4 space-y-3';
+          box.innerHTML=`<div><h3 class="font-bold text-theme-text">📥 Binance kereskedések beillesztése</h3><p class="text-xs text-theme-muted">Másold be a Binance megbízási előzmények táblázatát (Markdown vagy kimásolt sorok). A fejléc/elválasztó sorokat automatikusan kihagyja.</p></div><textarea id="cr-binance-paste" rows="5" class="w-full bg-theme-bg border border-theme-border rounded-xl p-3 text-xs font-mono" placeholder="| 2026-12-28 19:41:14 | BTC/USDC | ... | Trailing Stop | Sell | 50800 | 0.01199 | ... |"></textarea><div class="flex gap-2 flex-wrap"><button type="button" id="cr-binance-preview" class="rounded-xl px-4 py-2 border border-theme-border">Felismerés / előnézet</button><button type="button" id="cr-binance-import-btn" class="rounded-xl px-4 py-2 bg-theme-accent text-theme-accentText font-bold" disabled>Feldolgozott kötések importálása</button></div><div id="cr-binance-result" class="text-xs text-theme-muted"></div>`;
+          panel.insertBefore(box,panel.children[1]||null);
+          const parseNum=v=>{let t=String(v||'').trim().replace(/\s/g,'');if(!t||t==='-')return NaN; if(t.includes(',')&&t.includes('.')){if(t.lastIndexOf(',')>t.lastIndexOf('.'))t=t.replace(/\./g,'').replace(',','.');else t=t.replace(/,/g,'');}else if(t.includes(','))t=t.replace(',','.');return Number(t);};
+          let parsed=[];
+          document.getElementById('cr-binance-preview').onclick=()=>{
+            parsed=[]; const raw=document.getElementById('cr-binance-paste').value;
+            const lines=raw.split(/\r?\n/);
+            const cleanCell=x=>String(x??'').replace(/<[^>]*>/g,'').replace(/\[([^\]]+)\]\([^)]+\)/g,'$1').replace(/&nbsp;/gi,' ').trim();
+            const parseNum=v=>{let t=String(v||'').trim().replace(/[\s\u00a0]/g,'');if(!t||t==='-')return NaN;if(t.includes(',')&&t.includes('.')){if(t.lastIndexOf(',')>t.lastIndexOf('.'))t=t.replace(/\./g,'').replace(',','.');else t=t.replace(/,/g,'');}else if(t.includes(','))t=t.replace(',','.');return Number(t);};
+            for(const line of lines){
+              if(!line.includes('|'))continue;
+              const cells=line.trim().replace(/^\|/,'').replace(/\|$/,'').split('|').map(cleanCell);
+              const dateMatch=line.match(/\b(20\d{2}-\d{2}-\d{2})[ T]+(\d{2}:\d{2}(?::\d{2})?)/);
+              if(!dateMatch || cells.length<7)continue;
+              if(cells.every(c=>/^:?-{2,}:?$/.test(c)))continue;
+              const pairMatch=line.match(/\b([A-Z0-9]{2,}\/[A-Z0-9]{2,})\b/i);
+              const typeMatch=line.match(/\b(Trailing\s*Stop|Limit|Market)\b/i);
+              const sideMatch=line.match(/\b(Buy|Sell)\b/i);
+              if(!pairMatch||!sideMatch)continue;
+              // Binance export columns: date | pair | icon/link | order type | side | price | quantity
+              let price=NaN,qty=NaN;
+              const sideIdx=cells.findIndex(c=>/^\s*(buy|sell)\s*$/i.test(c));
+              if(sideIdx>=0){price=parseNum(cells[sideIdx+1]);qty=parseNum(cells[sideIdx+2]);}
+              // Fallback: read numeric values after the side token in the raw pipe-separated row.
+              if(!(price>0&&qty>0)){
+                const afterSide=line.slice(line.search(/\b(Buy|Sell)\b/i)+RegExp.lastMatch.length);
+                const nums=afterSide.match(/(?:\d{1,3}(?:[ ,.]\d{3})+|\d+)(?:[.,]\d+)?/g)||[];
+                const vals=nums.map(parseNum).filter(n=>Number.isFinite(n)&&n>0);
+                price=vals[0];qty=vals[1];
+              }
+              if(!(price>0&&qty>0))continue;
+              const date=dateMatch[1]+' '+dateMatch[2].slice(0,5);
+              const type=typeMatch?typeMatch[1].replace(/\s+/g,' '):'Limit';
+              const statusMatch=line.match(/\b(Submitted|New|Open|Working|Partially\s*Filled|Filled|Cancelled|Canceled|Expired)\b/i);
+              const status=statusMatch?statusMatch[1]:'Unknown';
+              const isOpen=/^(Submitted|New|Open|Working|Partially\s*Filled)$/i.test(status) || (status==='Unknown' && /trailing/i.test(type));
+              parsed.push({date,pair:pairMatch[1].toUpperCase(),type:/trailing/i.test(type)?'Trailing Stop':/market/i.test(type)?'Market':'Limit',side:sideMatch[1].toUpperCase(),price,qty,total:price*qty,fee:0,feeCcy:'USDC',isOpen,status,note:'Binance import – '+type+(status!=='Unknown'?' • '+status:'')});
+            }
+            document.getElementById('cr-binance-result').textContent=parsed.length?parsed.length+' érvényes ügylet felismerve. Első: '+parsed[0].side+' '+parsed[0].qty+' '+parsed[0].pair+' @ '+parsed[0].price.toLocaleString('en-US'):'Nem találtam érvényes kereskedési sort. Ellenőrizd a beillesztett adatot.';
+            document.getElementById('cr-binance-import-btn').disabled=!parsed.length;
+          };
+          document.getElementById('cr-binance-import-btn').onclick=()=>{
+            if(!parsed.length)return; pushUndoSnapshot('Binance import előtti állapot'); const cr=ensureCryptoState(); cr.trades=cr.trades||[]; cr.openOrders=cr.openOrders||[];
+            let freshTrades=0,freshOrders=0,duplicates=0;
+            for(const t of parsed){
+              const target=t.isOpen?cr.openOrders:cr.trades;
+              const key=[t.date,t.pair,t.side,t.price,t.qty].join('|');
+              if(target.some(x=>[x.date,x.pair,x.side,x.price,x.qty].join('|')===key)){duplicates++;continue;}
+              const item={...t,id:'cr_imp_'+Date.now()+'_'+Math.random().toString(36).slice(2,7)};
+              delete item.isOpen; delete item.status;
+              target.unshift(item);
+              if(t.isOpen)freshOrders++;else freshTrades++;
+            }
+            saveModulesState(); renderCrypto(); document.getElementById('cr-binance-result').textContent=`Import kész: ${freshOrders} nyitott megbízás, ${freshTrades} teljesített kötés. ${duplicates} duplikáció kihagyva.`; parsed=[];
+            document.getElementById('cr-binance-import-btn').disabled=true;
+          };
+        }
+        document.addEventListener('DOMContentLoaded',installBinanceImporter);
+        setTimeout(installBinanceImporter,500);
+        // Főoldal / logó navigáció
+        document.addEventListener('DOMContentLoaded',()=>{
+          const logo=document.querySelector('header h1, header .logo, header [data-logo]');
+          if(logo){logo.style.cursor='pointer';logo.title='Vissza a főoldalra';logo.addEventListener('click',()=>switchTopModule('household'));}
         });
       })();
     </script>
