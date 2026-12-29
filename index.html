@@ -3127,6 +3127,20 @@
                         ? { ...(loc.monthlySavings || {}), ...(rem.monthlySavings || {}) }
                         : { ...(rem.monthlySavings || {}), ...(loc.monthlySavings || {}) };
                 })(),
+                modulesData: (() => {
+                    const localSnapshot = (localState && localState.modulesData) || {};
+                    const liveModules = window.hkModulesState || {};
+                    const localModules = (Number(liveModules.updatedAt) || 0) > (Number(localSnapshot.updatedAt) || 0)
+                        ? liveModules : localSnapshot;
+                    const remoteModules = (remoteState && remoteState.modulesData) || {};
+                    const localModuleTime = Number(localModules.updatedAt) || 0;
+                    const remoteModuleTime = Number(remoteModules.updatedAt) || 0;
+                    // A modulok külön időbélyeggel szinkronizálódnak, így egy háztartási
+                    // költség mentése nem írhatja felül a frissebb Pálesz/lista/jegyzet adatokat.
+                    return JSON.parse(JSON.stringify(
+                        remoteModuleTime > localModuleTime ? remoteModules : localModules
+                    ));
+                })(),
                 tombstones: (() => {
                     const cutoff = Date.now() - (90 * 24 * 60 * 60 * 1000);
                     const prune = (obj) => {
@@ -7704,7 +7718,8 @@
               crypto: Object.assign({ positions: [] }, parsed.crypto || {}),
               palinka: Object.assign({ batches: [] }, parsed.palinka || {}),
               shopping: Object.assign({ lists: [], activeListId: null }, parsed.shopping || {}),
-              notes: Array.isArray(parsed.notes) ? parsed.notes : []
+              notes: Array.isArray(parsed.notes) ? parsed.notes : [],
+              updatedAt: Number(parsed.updatedAt) || 0
             };
           } catch (_) {
             return structuredClone(DEFAULT_MODS);
@@ -7713,10 +7728,13 @@
 
         let modState = loadModulesState();
         window.hkModulesState = modState;
+        if (typeof appState === 'object' && appState && !appState.modulesData) {
+          appState.modulesData = JSON.parse(JSON.stringify(modState));
+        }
 
         function saveModulesState() {
           try {
-            modState.updatedAt = Date.now();
+            modState.updatedAt = Math.max(Date.now(), (Number(modState.updatedAt) || 0) + 1);
             window.hkModulesState = modState;
             localStorage.setItem(MOD_KEY, JSON.stringify(modState));
             if (typeof appState === 'object' && appState) {
@@ -7737,7 +7755,8 @@
             crypto:Object.assign({positions:[]},data.crypto||{}),
             palinka:Object.assign({batches:[]},data.palinka||{}),
             shopping:Object.assign({lists:[],activeListId:null},data.shopping||{}),
-            notes:Array.isArray(data.notes)?data.notes:[]
+            notes:Array.isArray(data.notes)?data.notes:[],
+            updatedAt:Number(data.updatedAt)||0
           };
           window.hkModulesState=modState;
           try { localStorage.setItem(MOD_KEY,JSON.stringify(modState)); } catch(_){}
