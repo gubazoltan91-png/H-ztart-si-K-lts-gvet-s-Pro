@@ -3133,13 +3133,37 @@
                     const localModules = (Number(liveModules.updatedAt) || 0) > (Number(localSnapshot.updatedAt) || 0)
                         ? liveModules : localSnapshot;
                     const remoteModules = (remoteState && remoteState.modulesData) || {};
-                    const localModuleTime = Number(localModules.updatedAt) || 0;
-                    const remoteModuleTime = Number(remoteModules.updatedAt) || 0;
-                    // A modulok külön időbélyeggel szinkronizálódnak, így egy háztartási
-                    // költség mentése nem írhatja felül a frissebb Pálesz/lista/jegyzet adatokat.
-                    return JSON.parse(JSON.stringify(
-                        remoteModuleTime > localModuleTime ? remoteModules : localModules
-                    ));
+                    const moduleKeys = ['access', 'business', 'crypto', 'palinka', 'shopping', 'notes'];
+                    const merged = {
+                        ...remoteModules,
+                        ...localModules,
+                        moduleUpdatedAt: {
+                            ...(remoteModules.moduleUpdatedAt || {}),
+                            ...(localModules.moduleUpdatedAt || {})
+                        }
+                    };
+                    // A külön modulokat külön órával hasonlítjuk össze. Így például
+                    // egy jegyzet mentése nem írja felül a másik eszköz frissebb Pálesz-készletét.
+                    for (const key of moduleKeys) {
+                        const localHasClock = localModules.moduleUpdatedAt && Object.prototype.hasOwnProperty.call(localModules.moduleUpdatedAt, key);
+                        const remoteHasClock = remoteModules.moduleUpdatedAt && Object.prototype.hasOwnProperty.call(remoteModules.moduleUpdatedAt, key);
+                        const localTime = Number(localHasClock ? localModules.moduleUpdatedAt[key] : localModules.updatedAt) || 0;
+                        const remoteTime = Number(remoteHasClock ? remoteModules.moduleUpdatedAt[key] : remoteModules.updatedAt) || 0;
+                        const winner = remoteTime > localTime ? remoteModules : localModules;
+                        if (winner && Object.prototype.hasOwnProperty.call(winner, key)) {
+                            merged[key] = JSON.parse(JSON.stringify(winner[key]));
+                        }
+                        merged.moduleUpdatedAt[key] = Math.max(localTime, remoteTime);
+                    }
+                    merged.updatedAt = Math.max(Number(localModules.updatedAt) || 0, Number(remoteModules.updatedAt) || 0);
+                    return JSON.parse(JSON.stringify(merged));
+                })(),
+                palinkaSalesData: (() => {
+                    const localSales = localState?.palinkaSalesData || {};
+                    const remoteSales = remoteState?.palinkaSalesData || {};
+                    const localTime = Number(localSales.updatedAt) || Number(localState?.updatedAt) || 0;
+                    const remoteTime = Number(remoteSales.updatedAt) || Number(remoteState?.updatedAt) || 0;
+                    return JSON.parse(JSON.stringify(remoteTime > localTime ? remoteSales : localSales));
                 })(),
                 tombstones: (() => {
                     const cutoff = Date.now() - (90 * 24 * 60 * 60 * 1000);
@@ -3175,43 +3199,66 @@
             }
             firebasePushInFlight = true;
             try {
-                setFirebaseSyncBadge('syncing', manual ? '☁️ Fésülés & Küldés...' : '☁️ Mentés...');
-                let latestRemote = null;
-                let remoteFetchOk = false;
-                try {
-                    const getRes = await fetch(getFirebaseEndpoint(), { method: 'GET' });
-                    if (getRes.ok) {
-                        latestRemote = await getRes.json();
-                        remoteFetchOk = true;
-                    } else {
-                        console.warn('Firebase GET nem OK:', getRes.status);
+                setFirebaseSyncBadge('syncing', manual ? '☁️ Biztonságos összefésülés...' : '☁️ Mentés...');
+                let saved = false;
+                let lastError = null;
+
+                // Firebase ETag + If-Match: ha közben másik eszköz is mentett,
+                // a szerver elutasítja a régi verzió írását. Ilyenkor újraolvasunk,
+                // összefésülünk és újrapróbáljuk, nem írjuk vakon felül a távoli adatot.
+                for (let attempt = 0; attempt < 5 && !saved; attempt++) {
+                    const getRes = await fetch(getFirebaseEndpoint(), {
+                        method: 'GET',
+                        headers: { 'X-Firebase-ETag': 'true', 'Cache-Control': 'no-cache' }
+                    });
+                    if (!getRes.ok) {
+                        throw new Error(`Firebase olvasási hiba (HTTP ${getRes.status}); biztonsági okból nem írtam felül a felhőadatokat.`);
                     }
-                } catch (getErr) {
-                    console.warn('Firebase GET hiba a fésülés előtt:', getErr);
+                    const latestRemote = await getRes.json();
+                    const etag = getRes.headers.get('ETag');
+                    if (!etag) {
+                        throw new Error('A Firebase nem adott ETag verzióazonosítót; a biztonságos mentés megszakadt, a felhőadatokat nem írtam felül.');
+                    }
+
+                    if (latestRemote && typeof latestRemote === 'object') {
+                        appState = mergeAppStates(appState, latestRemote);
+                    } else {
+                        appState.updatedAt = Date.now();
+                        appState.updatedBy = currentUserKey || appState.updatedBy || 'Zoli';
+                    }
+
+                    if (appState.modulesData && typeof window.hkApplyRemoteModules === 'function') {
+                        window.hkApplyRemoteModules(appState.modulesData, { silent: true });
+                    }
+                    if (appState.palinkaSalesData) {
+                        try { localStorage.setItem('hk_palinka_sales_v1', JSON.stringify(appState.palinkaSalesData)); } catch (_) {}
+                    }
+                    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(appState)); } catch (lsErr) {
+                        console.warn('localStorage mentési hiba:', lsErr);
+                    }
+
+                    const putRes = await fetch(getFirebaseEndpoint(), {
+                        method: 'PUT',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'if-match': etag
+                        },
+                        body: JSON.stringify(appState)
+                    });
+                    if (putRes.ok) {
+                        saved = true;
+                    } else if (putRes.status === 412) {
+                        lastError = new Error('A másik eszköz közben mentett; újra összefésülöm az adatokat.');
+                        continue;
+                    } else {
+                        const errText = await putRes.text().catch(() => '');
+                        throw new Error(`Firebase mentési hiba: HTTP ${putRes.status} ${errText}`);
+                    }
                 }
 
-                if (remoteFetchOk && latestRemote && typeof latestRemote === 'object') {
-                    appState = mergeAppStates(appState, latestRemote);
-                    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(appState)); } catch (lsErr) { console.warn('localStorage mentési hiba:', lsErr); }
-                } else {
-                    appState.updatedAt = Date.now();
-                    appState.updatedBy = currentUserKey || appState.updatedBy || 'Zoli';
-                }
-
-                if (window.hkModulesState && typeof appState === 'object') appState.modulesData = JSON.parse(JSON.stringify(window.hkModulesState));
-                const res = await fetch(getFirebaseEndpoint(), {
-                    method: 'PUT',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(appState)
-                });
-
-                if (!res.ok) {
-                    const errText = await res.text().catch(() => '');
-                    throw new Error(`HTTP ${res.status} ${errText}`);
-                }
-
-                setFirebaseSyncBadge('synced', remoteFetchOk ? '☁️ Firebase OK' : '☁️ Mentve (offline merge)');
-                if (manual) showToast(remoteFetchOk ? 'Adatok összefésülve és elmentve a Firebase-re!' : 'Adatok elmentve (távoli fésülés nem volt elérhető).', 'success');
+                if (!saved) throw (lastError || new Error('A Firebase mentés öt próbálkozás után sem sikerült. Próbáld újra.'));
+                setFirebaseSyncBadge('synced', '☁️ Firebase OK');
+                if (manual) showToast('Az adatok biztonságosan összefésülve és elmentve a Firebase-re!', 'success');
             } catch (err) {
                 console.error('Firebase mentési hiba:', err);
                 setFirebaseSyncBadge('error', '⚠️ Firebase Hiba');
@@ -3257,6 +3304,9 @@
                 try {
                     appState = mergeAppStates(appState, remoteData);
                     if (appState.modulesData && typeof window.hkApplyRemoteModules === 'function') window.hkApplyRemoteModules(appState.modulesData);
+                    if (appState.palinkaSalesData) {
+                        try { localStorage.setItem('hk_palinka_sales_v1', JSON.stringify(appState.palinkaSalesData)); } catch (_) {}
+                    }
                     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(appState)); } catch (lsErr) { console.warn('localStorage mentési hiba:', lsErr); }
 
                     applySkin(appState.skin);
@@ -7703,7 +7753,8 @@
           business: { entries: [] },
           crypto: { positions: [] },
           palinka: { batches: [] },
-          shopping: { lists: [], activeListId: null }, notes: []
+          shopping: { lists: [], activeListId: null }, notes: [],
+          moduleUpdatedAt: { access: 0, business: 0, crypto: 0, palinka: 0, shopping: 0, notes: 0 }
         };
 
         function loadModulesState() {
@@ -7719,6 +7770,10 @@
               palinka: Object.assign({ batches: [] }, parsed.palinka || {}),
               shopping: Object.assign({ lists: [], activeListId: null }, parsed.shopping || {}),
               notes: Array.isArray(parsed.notes) ? parsed.notes : [],
+              moduleUpdatedAt: Object.assign(
+                { access: Number(parsed.updatedAt)||0, business: Number(parsed.updatedAt)||0, crypto: Number(parsed.updatedAt)||0, palinka: Number(parsed.updatedAt)||0, shopping: Number(parsed.updatedAt)||0, notes: Number(parsed.updatedAt)||0 },
+                parsed.moduleUpdatedAt || {}
+              ),
               updatedAt: Number(parsed.updatedAt) || 0
             };
           } catch (_) {
@@ -7732,10 +7787,20 @@
           appState.modulesData = JSON.parse(JSON.stringify(modState));
         }
 
+        let lastModuleSnapshot = JSON.stringify(modState);
         function saveModulesState() {
           try {
-            modState.updatedAt = Math.max(Date.now(), (Number(modState.updatedAt) || 0) + 1);
+            const now = Math.max(Date.now(), (Number(modState.updatedAt) || 0) + 1);
+            const previous = (() => { try { return JSON.parse(lastModuleSnapshot || '{}'); } catch (_) { return {}; } })();
+            modState.moduleUpdatedAt = modState.moduleUpdatedAt || {};
+            ['access','business','crypto','palinka','shopping','notes'].forEach(key => {
+              if (JSON.stringify(previous[key]) !== JSON.stringify(modState[key])) {
+                modState.moduleUpdatedAt[key] = now;
+              }
+            });
+            modState.updatedAt = now;
             window.hkModulesState = modState;
+            lastModuleSnapshot = JSON.stringify(modState);
             localStorage.setItem(MOD_KEY, JSON.stringify(modState));
             if (typeof appState === 'object' && appState) {
               appState.modulesData = JSON.parse(JSON.stringify(modState));
@@ -7756,9 +7821,11 @@
             palinka:Object.assign({batches:[]},data.palinka||{}),
             shopping:Object.assign({lists:[],activeListId:null},data.shopping||{}),
             notes:Array.isArray(data.notes)?data.notes:[],
+            moduleUpdatedAt:Object.assign({},data.moduleUpdatedAt||{}),
             updatedAt:Number(data.updatedAt)||0
           };
           window.hkModulesState=modState;
+          lastModuleSnapshot = JSON.stringify(modState);
           try { localStorage.setItem(MOD_KEY,JSON.stringify(modState)); } catch(_){}
           renderAllModules();
         };
@@ -9454,7 +9521,8 @@ window.crDeleteTrade = function (id) {
                         stock: Array.isArray(parsed.stock) ? parsed.stock : [],
                         sales: Array.isArray(parsed.sales) ? parsed.sales : [],
                         barrelLiters: Number(parsed.barrelLiters) > 0 ? Number(parsed.barrelLiters) : 100,
-                        bottleLiters: Number(parsed.bottleLiters) > 0 ? Number(parsed.bottleLiters) : 0.5
+                        bottleLiters: Number(parsed.bottleLiters) > 0 ? Number(parsed.bottleLiters) : 0.5,
+                        updatedAt: Number(parsed.updatedAt) || 0
                     };
                 }
             }
@@ -9463,6 +9531,7 @@ window.crDeleteTrade = function (id) {
     }
 
     function savePalinkaSalesState(data) {
+        data.updatedAt = Math.max(Date.now(), (Number(data.updatedAt) || 0) + 1);
         try {
             localStorage.setItem(PALINKA_SALES_KEY, JSON.stringify(data));
         } catch (e) {}
