@@ -359,6 +359,22 @@
         .hk-col-move-btn:hover { color: var(--accent); border-color: var(--accent); }
 
     </style>
+
+<style id="hk-mobile-usability-upgrades">
+@media (max-width: 640px) {
+  #hk-module-switcher { position: sticky; top: 0; z-index: 45; }
+  #hk-module-switcher [role="tablist"] { width: 100%; flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; padding-bottom: 3px; }
+  #hk-module-switcher [data-module-btn] { min-height: 42px; flex: 0 0 auto; padding-left: 12px; padding-right: 12px; }
+  nav[aria-label], #main-tabs, .hk-main-tabs { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: thin; }
+  button, [role="button"], select, input:not([type="checkbox"]):not([type="radio"]) { min-height: 40px; }
+  input[type="checkbox"], input[type="radio"] { min-width: 20px; min-height: 20px; }
+  table { min-width: 620px; }
+  #annual-comparison-chart, #property-heatmap-container, #payment-card-stats-container { max-width: 100%; overflow-x: auto; }
+  .hk-module-panel { min-width: 0; }
+  .grid.grid-cols-2 { gap: 8px; }
+}
+</style>
+
 </head>
 <body class="min-h-screen flex flex-col antialiased selection:bg-theme-accent selection:text-theme-accentText pb-24 sm:pb-10">
 
@@ -867,12 +883,12 @@
         <div class="max-w-7xl mx-auto px-3.5 sm:px-6 py-2.5 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
             <div class="flex items-center justify-between gap-2">
                 <div class="flex items-center gap-2.5 min-w-0">
-                    <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-theme-accent text-theme-accentText flex items-center justify-center font-bold shadow-lg shrink-0">
-                        <svg class="w-5 h-5 sm:w-6 sm:h-6" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z"/></svg>
-                    </div>
+                    <button type="button" onclick="if(typeof window.switchTopModule==='function') window.switchTopModule('household'); if(typeof window.switchMainTab==='function') window.switchMainTab('overview')" title="Kezdőlap" aria-label="Kezdőlap" class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-theme-accent text-theme-accentText flex items-center justify-center font-bold shadow-lg shrink-0 hover:scale-105 transition">
+                        <svg class="w-5 h-5 sm:w-6 sm:h-6" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1V10Z"/></svg>
+                    </button>
                     <div class="min-w-0">
                         <div class="flex items-center gap-2">
-                            <h1 class="text-sm sm:text-base font-extrabold tracking-tight truncate">Háztartási &amp; Rezsi Pro</h1>
+                            <h1 class="text-sm sm:text-base font-extrabold tracking-tight truncate">Háztartási &amp; Rezsi Pro</h1><span id="hk-app-version" class="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded-md bg-theme-accent/10 text-theme-accent border border-theme-accent/30 shrink-0">v2027.01.02.6</span>
                             <span id="active-user-badge" class="text-[11px] font-mono font-bold px-2 py-0.5 rounded-lg bg-theme-accent/20 text-theme-accent border border-theme-accent/40 shrink-0">
                                 👑 Zoli (Admin)
                             </span>
@@ -912,7 +928,11 @@
 
                 <button type="button" id="hk-undo-btn" onclick="undoActiveAction()" disabled title="Utolsó művelet visszavonása (Ctrl+Z)"
                     class="px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 disabled:opacity-40 border border-amber-500/40 text-amber-200 text-xs font-bold flex items-center justify-center gap-1.5">
-                    <span>↩️ Visszalépés</span>
+                    <span>↩️ Visszavonás</span>
+                </button>
+                <button type="button" id="hk-redo-btn" onclick="redoLastAction()" disabled title="Művelet újra végrehajtása (Ctrl+Y)" 
+                    class="px-3 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 disabled:opacity-40 border border-sky-500/40 text-sky-200 text-xs font-bold flex items-center justify-center gap-1.5">
+                    <span>↪️ Újra</span>
                 </button>
                 <button type="button" onclick="openPrintModal()" class="px-3 py-2 rounded-xl bg-theme-border/70 hover:bg-theme-border text-theme-text text-xs font-bold flex items-center justify-center gap-1.5">
                     <span>🖨️ Nyomtatás</span>
@@ -1512,6 +1532,70 @@
             </table>
         </div>
     
+
+        <section class="bg-theme-card border border-theme-border rounded-2xl p-4 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div><h3 class="text-base font-bold text-theme-text">🍇 Cefre és alszesz főző menedzsment</h3>
+            <p class="text-xs text-theme-muted">Projektek, főzési menetek, palackcserék, idő- és költségösszesítő.</p></div>
+            <span id="cook-status" class="text-xs text-emerald-400">Automatikus mentés</span>
+          </div>
+          <form onsubmit="cookAddProject(event)" class="grid grid-cols-1 sm:grid-cols-4 gap-2">
+            <input id="cook-project-name" required maxlength="80" placeholder="Projekt / gyümölcs (pl. Szilva)" class="bg-theme-bg border border-theme-border rounded-xl px-3 py-2 text-sm">
+            <input id="cook-project-date" type="date" class="bg-theme-bg border border-theme-border rounded-xl px-3 py-2 text-sm">
+            <input id="cook-project-note" placeholder="Megjegyzés (opcionális)" class="bg-theme-bg border border-theme-border rounded-xl px-3 py-2 text-sm">
+            <button class="rounded-xl bg-theme-accent text-theme-accentText px-3 py-2 text-sm font-bold">＋ Projekt megnyitása</button>
+          </form>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <label class="text-xs text-theme-muted">Aktív projekt<select id="cook-project-select" onchange="cookRender()" class="block w-full mt-1 bg-theme-bg border border-theme-border rounded-xl px-3 py-2 text-sm"></select></label>
+            <button type="button" onclick="cookToggleProject()" class="self-end rounded-xl border border-theme-border px-3 py-2 text-sm">Projekt lezárása / újranyitása</button>
+            <button type="button" onclick="cookDeleteProject()" class="self-end rounded-xl border border-rose-500/40 text-rose-300 px-3 py-2 text-sm">Projekt törlése</button>
+          </div>
+          <div class="text-xs font-bold text-theme-muted">KIVÁLASZTOTT PROJEKT ÖSSZESÍTÉSE</div>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2" id="cook-summary">
+            <div class="rounded-xl bg-theme-bg p-3"><small class="text-theme-muted">Cefre feldolgozva</small><div id="cook-sum-mash" class="font-bold">0 L</div></div>
+            <div class="rounded-xl bg-theme-bg p-3"><small class="text-theme-muted">Alszesz</small><div id="cook-sum-low" class="font-bold">0 L</div></div>
+            <div class="rounded-xl bg-theme-bg p-3"><small class="text-theme-muted">Kész párlat</small><div id="cook-sum-spirit" class="font-bold">0 L</div></div>
+            <div class="rounded-xl bg-theme-bg p-3"><small class="text-theme-muted">Összes idő</small><div id="cook-sum-time" class="font-bold">0 óra</div></div>
+          </div>
+          <form onsubmit="cookAddRun(event)" class="rounded-xl border border-theme-border p-3 space-y-3">
+            <h4 class="font-bold text-sm">Főzési menet rögzítése</h4>
+            <div class="grid grid-cols-1 sm:grid-cols-4 gap-2">
+              <label class="text-xs text-theme-muted">Menet típusa<select id="cook-run-type" class="block w-full mt-1 bg-theme-bg border border-theme-border rounded-lg p-2"><option value="mash">Cefre → alszesz</option><option value="spirit">Alszesz → párlat</option></select></label>
+              <label class="text-xs text-theme-muted">Kezdés<input id="cook-run-start" type="datetime-local" required class="block w-full mt-1 bg-theme-bg border border-theme-border rounded-lg p-2"></label>
+              <label class="text-xs text-theme-muted">Befejezés (ha kész)<input id="cook-run-end" type="datetime-local" class="block w-full mt-1 bg-theme-bg border border-theme-border rounded-lg p-2"></label>
+              <label class="text-xs text-theme-muted">Betöltött mennyiség (L)<input id="cook-run-input" type="number" min="0" step="0.01" required placeholder="80" class="block w-full mt-1 bg-theme-bg border border-theme-border rounded-lg p-2"></label>
+              <label class="text-xs text-theme-muted">Kinyert mennyiség (L)<input id="cook-run-output" type="number" min="0" step="0.01" required placeholder="Alszesz / párlat" class="block w-full mt-1 bg-theme-bg border border-theme-border rounded-lg p-2"></label>
+              <label class="text-xs text-theme-muted">Kinyert fok (°)<input id="cook-run-abv" type="number" min="0" max="96" step="0.1" required placeholder="pl. 28" class="block w-full mt-1 bg-theme-bg border border-theme-border rounded-lg p-2"></label>
+              <label class="text-xs text-theme-muted">Hígítóvíz (L)<input id="cook-run-water" type="number" min="0" step="0.01" value="0" class="block w-full mt-1 bg-theme-bg border border-theme-border rounded-lg p-2"></label>
+              <label class="text-xs text-theme-muted">Költség (Ft)<input id="cook-run-cost" type="number" min="0" step="1" value="0" class="block w-full mt-1 bg-theme-bg border border-theme-border rounded-lg p-2"></label>
+              <label class="text-xs text-theme-muted">Értékesítés / bevétel (Ft)<input id="cook-run-revenue" type="number" min="0" step="1" value="0" class="block w-full mt-1 bg-theme-bg border border-theme-border rounded-lg p-2"></label>
+              <input id="cook-run-note" placeholder="Megjegyzés, hőfok, részletek" class="sm:col-span-3 bg-theme-bg border border-theme-border rounded-lg p-2 text-sm">
+            </div>
+            <button class="rounded-xl bg-theme-accent text-theme-accentText px-4 py-2 text-sm font-bold">＋ Főzési menet mentése</button>
+            <p class="text-[11px] text-theme-muted">A befejezés üresen hagyható: ilyenkor a menet futóként jelenik meg, és a kezdéstől mostanáig számolja az időt.</p>
+          </form>
+          <div class="text-xs font-bold text-theme-muted">ÖSSZES PROJEKT EGYÜTT</div>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <div class="rounded-xl bg-theme-bg p-3"><small class="text-theme-muted">Összes cefre</small><div id="cook-all-mash" class="font-bold">0 L</div></div>
+            <div class="rounded-xl bg-theme-bg p-3"><small class="text-theme-muted">Összes alszesz</small><div id="cook-all-low" class="font-bold">0 L</div></div>
+            <div class="rounded-xl bg-theme-bg p-3"><small class="text-theme-muted">Összes párlat</small><div id="cook-all-spirit" class="font-bold">0 L</div></div>
+            <div class="rounded-xl bg-theme-bg p-3"><small class="text-theme-muted">Összes főzési idő</small><div id="cook-all-time" class="font-bold">0 óra</div></div>
+          </div>
+          <div class="rounded-xl border border-theme-border p-3 space-y-2">
+            <h4 class="font-bold text-sm">Palackcsere / gyűjtőedény váltás</h4>
+            <div class="grid grid-cols-1 sm:grid-cols-4 gap-2">
+              <input id="cook-bottle-time" type="datetime-local" aria-label="Palackcsere időpontja" class="bg-theme-bg border border-theme-border rounded-lg p-2 text-sm">
+              <select id="cook-bottle-size" aria-label="Palack mérete" class="bg-theme-bg border border-theme-border rounded-lg p-2 text-sm"><option value="small">Kis palack</option><option value="large">Nagy palack</option></select>
+              <input id="cook-bottle-count" type="number" min="1" step="1" value="1" placeholder="Darabszám (db)" class="bg-theme-bg border border-theme-border rounded-lg p-2 text-sm">
+              <input id="cook-bottle-price" type="number" min="0" step="1" placeholder="Egy palack ára (Ft/db)" class="bg-theme-bg border border-theme-border rounded-lg p-2 text-sm">
+              <button type="button" onclick="cookAddBottle()" class="rounded-xl border border-theme-border px-3 py-2 text-sm">＋ Csere rögzítése</button>
+            </div>
+            <div id="cook-bottle-list" class="text-xs text-theme-muted">Még nincs palackcsere.</div>
+          </div>
+          <div class="overflow-x-auto"><table class="w-full text-xs text-left"><thead><tr class="text-theme-muted border-b border-theme-border"><th class="py-2">Típus / idő</th><th>Betöltés</th><th>Kinyert</th><th>Fok</th><th>Időtartam</th><th>Költség</th><th>Művelet</th></tr></thead><tbody id="cook-runs-body"></tbody></table></div>
+          <div id="cook-finance" class="text-sm rounded-xl bg-theme-bg p-3">Költség: 0 Ft · Palackok: 0 Ft · Bevétel: 0 Ft · Egyenleg: 0 Ft</div>
+          <div class="text-xs text-theme-muted">A projekt lezárás után is megtekinthető. A rögzített adatok a Pálesz modul mentett adatai között tárolódnak.</div>
+        </section>
         </div>
 
         <div id="palinka-panel-sales" class="hidden space-y-4">
@@ -1693,7 +1777,7 @@
     <!-- ========================================================================= -->
     <!-- INGATLAN-VÁLASZTÓ ÉS HAVI FÜLEK SÁV                                       -->
     <!-- ========================================================================= -->
-    <div class="max-w-7xl w-full mx-auto px-3.5 sm:px-6 pt-4 space-y-2.5">
+    <div id="hk-household-shell" class="max-w-7xl w-full mx-auto px-3.5 sm:px-6 pt-4 space-y-2.5">
         <section class="bg-theme-card border border-theme-border rounded-2xl p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div class="flex items-center gap-2 shrink-0 px-1">
                 <span class="text-xs font-bold text-theme-muted uppercase tracking-wider">Ingatlan nézet:</span>
@@ -2139,17 +2223,18 @@
                     </div>
                     <div class="flex flex-wrap items-center gap-2">
                         <label class="flex items-center gap-1.5 text-xs text-theme-muted bg-theme-bg border border-theme-border rounded-xl px-2.5 py-1.5">
-                            <span>Sorrend:</span>
+                            <span>Lista rendezése:</span>
                             <select id="journal-sort-field" onchange="setJournalSortOrder(this.value, document.getElementById('journal-sort-dir').value)" class="bg-transparent text-theme-text font-semibold focus:outline-none">
                                 <option value="date">Dátum</option>
                                 <option value="status">Állapot (Fizetve/Fizetetlen)</option>
                                 <option value="property">Ingatlan</option>
                                 <option value="group">Csoport</option>
+                                <option value="category">Kategória</option>
                                 <option value="partner">Partner</option>
                                 <option value="amount">Összeg</option>
                                 <option value="createdBy">Rögzítette</option>
                             </select>
-                            <button type="button" id="journal-sort-dir-btn" onclick="toggleJournalSortDir()" class="px-1.5 py-0.5 rounded bg-theme-card border border-theme-border font-mono text-[11px] text-theme-accent" title="Növekvő / Csökkenő">▼</button>
+                            <button type="button" id="journal-sort-dir-btn" onclick="toggleJournalSortDir()" class="px-1.5 py-0.5 rounded bg-theme-card border border-theme-border font-mono text-[11px] text-theme-accent" title="Kattints a növekvő / csökkenő sorrend váltásához" aria-label="Növekvő vagy csökkenő sorrend váltása">▼</button>
                             <input type="hidden" id="journal-sort-dir" value="desc">
                         </label>
                         <button type="button" id="journal-col-edit-btn" onclick="toggleJournalColumnEditMode()" class="px-3 py-1.5 rounded-xl bg-theme-bg hover:bg-theme-border border border-theme-border text-xs font-semibold text-theme-accent">
@@ -2388,6 +2473,19 @@
                 </div>
 
                 <div class="lg:col-span-4 bg-theme-card border border-theme-border rounded-2xl p-5 space-y-4 h-fit">
+                    <div class="rounded-2xl border-2 border-theme-accent/35 bg-gradient-to-br from-theme-accent/10 via-theme-card to-theme-bg p-4 sm:p-5 space-y-3 shadow-sm">
+                        <div class="flex items-center justify-between gap-3">
+                            <div><div class="text-sm font-extrabold text-theme-accent">📌 Havi tervfal</div><p class="text-[11px] text-theme-muted mt-1">Írj minden feladatot külön sorba. A mentett terv pontokba szedve jelenik meg.</p></div>
+                            <span class="text-2xl" aria-hidden="true">🗓️</span>
+                        </div>
+                        <textarea id="calendar-month-note-input" rows="7" oninput="previewCalendarMonthNote()" placeholder="Például:
+Lakás festésének megtervezése
+Autó szerviz időpont egyeztetése
+Kert rendbetétele" class="w-full min-h-[150px] bg-theme-bg border border-theme-border rounded-xl p-3 text-sm text-theme-text leading-relaxed"></textarea>
+                        <div class="flex flex-wrap items-center justify-between gap-2"><span class="text-[11px] text-theme-muted">Egy sor = egy tervpont</span><button type="button" onclick="saveCalendarMonthNote()" class="px-4 py-2 rounded-xl bg-theme-accent text-theme-accentText text-sm font-bold shadow">✓ Havi terv mentése</button></div>
+                        <div class="rounded-xl border border-theme-border bg-theme-bg/70 p-3 min-h-[64px"><div class="text-[11px] uppercase tracking-wide font-bold text-theme-muted mb-2">A hónap feladatai</div><ul id="calendar-month-note-preview" class="list-disc pl-5 space-y-1 text-sm text-theme-text"><li class="text-theme-muted list-none -ml-5">Még nincs feladat felvéve.</li></ul></div>
+                        <div id="calendar-month-note-saved" class="text-xs text-theme-muted" aria-live="polite"></div>
+                    </div>
                     <div class="flex items-center justify-between border-b border-theme-border pb-3">
                         <div>
                             <span class="text-[11px] font-mono text-theme-muted uppercase">Kiválasztott nap</span>
@@ -2580,6 +2678,12 @@
 
         <!-- 5B. NÉZET: VIZUÁLIS STATISZTIKA, 12 HÓNAPOS ÖSSZEHASONLÍTÁS & HŐTÉRKÉP -->
         <div id="view-stats" class="hidden space-y-5">
+            <section class="grid grid-cols-2 lg:grid-cols-4 gap-3" id="stats-kpi-grid">
+                <div class="bg-theme-card border border-theme-border rounded-xl p-3"><div class="text-[11px] text-theme-muted">Beérkezett bevétel</div><div id="stats-kpi-income" class="text-base font-bold text-emerald-400">0 Ft</div></div>
+                <div class="bg-theme-card border border-theme-border rounded-xl p-3"><div class="text-[11px] text-theme-muted">Összes kiadás</div><div id="stats-kpi-expense" class="text-base font-bold text-rose-400">0 Ft</div></div>
+                <div class="bg-theme-card border border-theme-border rounded-xl p-3"><div class="text-[11px] text-theme-muted">Fizetetlen kiadás</div><div id="stats-kpi-unpaid" class="text-base font-bold text-amber-400">0 Ft</div></div>
+                <div class="bg-theme-card border border-theme-border rounded-xl p-3"><div class="text-[11px] text-theme-muted">Nettó pénzáram</div><div id="stats-kpi-net" class="text-base font-bold">0 Ft</div></div>
+            </section>
             <section class="bg-theme-card border border-theme-border rounded-2xl p-5 space-y-4">
                 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-theme-border pb-3">
                     <div>
@@ -3190,10 +3294,14 @@
         }
 
         let firebasePushInFlight = false;
+        let firebasePushQueued = false;
         let firebasePushQueuedManual = false;
 
         async function pushStateToFirebase(manual = false) {
             if (firebasePushInFlight) {
+                // A mentés közben érkező újabb módosításokat is sorba állítjuk.
+                // Különben az első PUT után a későbbi helyi módosítások a felhőből kimaradhatnának.
+                firebasePushQueued = true;
                 if (manual) firebasePushQueuedManual = true;
                 return;
             }
@@ -3265,9 +3373,12 @@
                 if (manual) showToast(`Firebase mentési hiba: ${err.message}`, 'error');
             } finally {
                 firebasePushInFlight = false;
-                if (firebasePushQueuedManual) {
+                if (firebasePushQueued) {
+                    const queuedManual = firebasePushQueuedManual;
+                    firebasePushQueued = false;
                     firebasePushQueuedManual = false;
-                    scheduleFirebasePush();
+                    // A legfrissebb memóriabeli állapotot újraolvassuk/összefésüljük és elküldjük.
+                    void pushStateToFirebase(queuedManual);
                 }
             }
         }
@@ -3427,7 +3538,12 @@
 
         let currentUserKey = null;
         let selectedLoginUser = 'Zoli';
-        let activeMainTab = 'overview';
+        let activeMainTab = (() => {
+            try {
+                const saved = localStorage.getItem('hk_active_main_tab_v1');
+                return ['overview','shopping','notes','bills','calendar','reminders','ocr','stats','audit','settings'].includes(saved) ? saved : 'overview';
+            } catch (_) { return 'overview'; }
+        })();
         let selectedPropertyId = 'ALL';
         let selectedYear = nowObj.getFullYear();
         let selectedMonth = nowObj.getMonth();
@@ -3802,6 +3918,13 @@
                 saveState();
             }
             renderAll();
+            try {
+                const savedTab = localStorage.getItem('hk_active_main_tab_v1');
+                const allowedTabs = ['overview','shopping','notes','bills','calendar','reminders','ocr','stats','audit','settings'];
+                if (savedTab && allowedTabs.includes(savedTab) && document.getElementById('view-' + savedTab)) {
+                    setTimeout(() => switchMainTab(savedTab), 0);
+                }
+            } catch (_) {}
 
             const unreadForMe = getUnreadRemindersForCurrentUser();
             const deletedAlertsForMe = isCurrentUserAdmin() ? getUnacknowledgedDeletedRemindersForSender() : [];
@@ -4167,7 +4290,12 @@
             const catContainer = document.getElementById('admin-categories-list');
             catContainer.innerHTML = appState.categories.map(c => `
                 <div class="bg-theme-card border border-theme-border rounded-xl p-2.5 flex items-center justify-between gap-2">
-                    <span class="text-xs font-bold text-theme-text truncate min-w-0">${escapeHtml(c.icon)} ${escapeHtml(c.name)}</span>
+                    <div class="flex items-center gap-2 min-w-0 flex-1">
+                        <span class="text-xs shrink-0">${escapeHtml(c.icon)}</span>
+                        <input type="text" aria-label="Kategória neve" value="${escapeHtml(c.name)}"
+                            onchange="updateCategoryName('${escapeJsSingle(c.id)}', this.value)"
+                            class="min-w-0 flex-1 bg-theme-bg border border-theme-border rounded-lg px-2 py-1 text-xs font-bold text-theme-text">
+                    </div>
                     <div class="flex items-center gap-1.5 shrink-0">
                         <span class="text-[11px] text-theme-muted">Keret:</span>
                         <input type="number" step="1000" min="0" value="${Number(c.budget) || 0}"
@@ -4424,6 +4552,10 @@
         // NAVIGÁCIÓS FÜLEK ÉS HAVI VÁLTÓ
         // =========================================================================
         function switchMainTab(tab) {
+            // A Háztartás alfülei csak a Háztartás modulban láthatók.
+            if (window.hkModulesState && window.hkModulesState.activeModule !== 'household' && typeof window.switchTopModule === 'function') {
+                window.switchTopModule('household');
+            }
             if (tab === 'settings' && !isCurrentUserAdmin()) {
                 showToast('A Beállítások fül csak Zoli (Admin) számára érhető el!', 'error');
                 return;
@@ -4432,28 +4564,26 @@
                 showToast('Nincs jogosultságod a Tevékenységnapló megtekintéséhez!', 'error');
                 return;
             }
-
-            activeMainTab = tab;
             const views = ['overview', 'shopping', 'notes', 'bills', 'calendar', 'reminders', 'ocr', 'stats', 'audit', 'settings'];
+            if (!views.includes(tab)) tab = 'overview';
+            activeMainTab = tab;
+            try { localStorage.setItem('hk_active_main_tab_v1', tab); } catch (_) {}
             views.forEach(v => {
                 const viewEl = document.getElementById(`view-${v}`);
                 const btnEl = document.getElementById(`nav-tab-${v}`);
-                if (!viewEl || !btnEl) return;
-
-                if (v === tab) {
-                    viewEl.classList.remove('hidden');
-                    btnEl.className = 'px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap flex items-center gap-1.5 bg-theme-accent text-theme-accentText shadow';
-                } else {
-                    viewEl.classList.add('hidden');
-                    btnEl.className = v === 'settings'
-                        ? 'px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap flex items-center gap-1.5 text-theme-accent bg-theme-accent/10 border border-theme-accent/40'
-                        : 'px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap flex items-center gap-1.5 text-theme-muted hover:text-theme-text bg-theme-card/60 border border-theme-border';
+                if (viewEl) viewEl.classList.toggle('hidden', v !== tab);
+                if (btnEl) {
+                    btnEl.className = v === tab
+                        ? 'px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap flex items-center gap-1.5 bg-theme-accent text-theme-accentText shadow'
+                        : (v === 'settings'
+                            ? 'px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap flex items-center gap-1.5 text-theme-accent bg-theme-accent/10 border border-theme-accent/40'
+                            : 'px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap flex items-center gap-1.5 text-theme-muted hover:text-theme-text bg-theme-card/60 border border-theme-border');
                 }
             });
-
             if (tab === 'settings') loadAdminSettingsUI();
             renderAll();
         }
+        window.switchMainTab = switchMainTab;
 
         function changeYear(delta) {
             selectedYear += delta;
@@ -4914,7 +5044,7 @@
 
             saveState();
             renderAll();
-            showToast(tx.isPaid ? `✓ FIZETVE (${tx.partner}) – Visszalépéssel visszavonható` : `⏳ Visszaállítva FIZETETLEN állapotra`, tx.isPaid ? 'success' : 'info');
+            showToast(tx.isPaid ? `✓ FIZETVE (${tx.partner}) – Visszavonással visszavonható` : `⏳ Visszaállítva FIZETETLEN állapotra`, tx.isPaid ? 'success' : 'info');
         }
 
         function toggleTransactionPaidStatus(txId) {
@@ -4937,12 +5067,26 @@
         function quickChangeTransactionGroup(txId, newGroup) {
             const tx = appState.transactions.find(t => t.id === txId);
             if (!tx) return;
+            pushUndoSnapshot('Tétel csoportjának módosítása');
             tx.groupLabel = newGroup;
             logAudit('EDIT', 'Csoport módosítva', `${tx.partner} új csoportja: ${newGroup}`);
             saveState();
             renderAll();
             showToast(`Csoport módosítva: ${newGroup}`, 'info');
         }
+
+        function quickChangeTransactionCategory(txId, categoryId) {
+            const tx = appState.transactions.find(t => t.id === txId);
+            if (!tx || !appState.categories.some(c => c.id === categoryId) || tx.categoryId === categoryId) return;
+            pushUndoSnapshot('Tétel kategóriájának módosítása');
+            const oldName = getCategoryById(tx.categoryId).name;
+            tx.categoryId = categoryId;
+            touchEntityTimestamp(tx);
+            logAudit('EDIT', 'Kategória módosítva', `${tx.partner || 'Tétel'}: ${oldName} → ${getCategoryById(categoryId).name}`);
+            saveState(); renderAll();
+            showToast('A tétel kategóriája módosult.', 'success');
+        }
+        window.quickChangeTransactionCategory = quickChangeTransactionCategory;
 
         // =========================================================================
         // GYORSRÖGZÍTŐ MODAL ÉS BEÉPÍTETT ŰRLAP
@@ -5359,6 +5503,7 @@
                 }
                 const idx = appState.transactions.findIndex(t => t.id === editId);
                 if (idx !== -1) {
+                    pushUndoSnapshot('Tétel szerkesztése');
                     appState.transactions[idx] = {
                         ...appState.transactions[idx],
                         type, isPaid, amount, categoryId, propertyId, billKind, groupLabel, partner, date, colorTag, paymentMethod, paymentCardId, note,
@@ -5369,6 +5514,7 @@
                     showToast('Tétel sikeresen módosítva!', 'success');
                 }
             } else if (isRecurring) {
+                pushUndoSnapshot('Ismétlődő tételek rögzítése');
                 const count = createRecurringScheduleEntries({
                     type,
                     isPaidFirst: isPaid,
@@ -5389,6 +5535,7 @@
                 logAudit('CREATE', 'Ismétlődő tétel rögzítve', `${partner} [${propName}] (${formatMoney(amount)}/hó, ${count} hónap, meddig: ${recurringUntil})`);
                 showToast(`🔁 ${count} havi ismétlődő tétel rögzítve (${recurringUntil}-ig) és bekerült a Kalendáriumba!`, 'success');
             } else {
+                pushUndoSnapshot('Új tétel rögzítése');
                 appState.transactions.push({
                     id: 'tx_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
                     type, isPaid, amount, categoryId, propertyId, billKind, groupLabel, partner, date, colorTag, paymentMethod, paymentCardId, note,
@@ -5546,6 +5693,7 @@
                 'Tétel törlése',
                 `Biztosan törlöd ezt a tételt: ${tx.partner || 'Tétel'} (${formatMoney(tx.amount)})? A törlés bekerül a tevékenységnaplóba.`,
                 () => {
+                    pushUndoSnapshot('Tétel törlése');
                     recordDeletedEntity('transactions', txId);
                     appState.transactions = appState.transactions.filter(t => t.id !== txId);
                     logAudit('DELETE', 'Tétel törölve', `${tx.partner || 'Tétel'} (${formatMoney(tx.amount)}, dátum: ${tx.date}) törölve lett.`);
@@ -6417,11 +6565,45 @@
             }
             const cat = appState.categories.find(c => c.id === catId);
             if (!cat) return;
-            cat.budget = Math.max(0, parseFloat(newVal) || 0);
+            const nextBudget = Math.max(0, parseFloat(newVal) || 0);
+            if (Number(cat.budget) === nextBudget) return;
+            pushUndoSnapshot('Kategória havi keretének módosítása');
+            cat.budget = nextBudget;
             logAudit('EDIT', 'Költségkeret módosítva', `${cat.name} kerete: ${formatMoney(cat.budget)}`);
             saveState();
             renderAll();
         }
+
+        function updateCategoryName(catId, newName) {
+            if (!isCurrentUserAdmin()) {
+                showToast('Kategóriát csak az admin módosíthat.', 'error');
+                loadAdminSettingsUI();
+                return;
+            }
+            const cat = appState.categories.find(c => c.id === catId);
+            const name = String(newName || '').trim();
+            if (!cat || !name) {
+                showToast('A kategória neve nem lehet üres.', 'error');
+                loadAdminSettingsUI();
+                return;
+            }
+            if (appState.categories.some(c => c.id !== catId && String(c.name).toLowerCase() === name.toLowerCase())) {
+                showToast('Ilyen nevű kategória már létezik.', 'error');
+                loadAdminSettingsUI();
+                return;
+            }
+            if (cat.name === name) return;
+            pushUndoSnapshot('Kategória nevének módosítása');
+            const oldName = cat.name;
+            cat.name = name;
+            logAudit('EDIT', 'Kategória átnevezve', `${oldName} → ${name}`);
+            saveState();
+            populateAllSelects();
+            loadAdminSettingsUI();
+            renderAll();
+            showToast(`Kategória átnevezve: ${name}`, 'success');
+        }
+        window.updateCategoryName = updateCategoryName;
 
         function adminAddCategory() {
             if (!isCurrentUserAdmin()) {
@@ -6668,6 +6850,8 @@
                 cmp = aProp.localeCompare(bProp, 'hu');
             } else if (field === 'group') {
                 cmp = String(a.groupLabel || 'Egyéb').localeCompare(String(b.groupLabel || 'Egyéb'), 'hu');
+            } else if (field === 'category') {
+                cmp = String(getCategoryById(a.categoryId).name || '').localeCompare(String(getCategoryById(b.categoryId).name || ''), 'hu');
             } else if (field === 'partner') {
                 cmp = String(a.partner || '').localeCompare(String(b.partner || ''), 'hu');
             } else if (field === 'amount') {
@@ -6689,7 +6873,7 @@
         function syncJournalSortIndicators() {
             const { field, dir } = getJournalSortConfig();
             const arrow = dir === 'asc' ? '▲' : '▼';
-            ['status', 'date', 'property', 'group', 'partner', 'amount', 'createdBy'].forEach(f => {
+            ['status', 'date', 'property', 'group', 'category', 'partner', 'amount', 'createdBy'].forEach(f => {
                 const el = document.getElementById(`sort-ind-${f}`);
                 if (el) el.textContent = f === field ? arrow : '';
             });
@@ -6707,6 +6891,7 @@
         }
 
         function setJournalSortOrder(field, dir, persist = true) {
+            dir = dir === 'asc' ? 'asc' : 'desc';
             appState.journalSort = {
                 field: field || 'date',
                 dir: dir === 'asc' ? 'asc' : 'desc'
@@ -6813,6 +6998,9 @@
                             </div>
                             <div class="text-[11px] text-theme-muted flex flex-wrap items-center gap-1.5 mt-0.5">
                                 <span>${escapeHtml(cat.icon)} ${escapeHtml(cat.name)}${t.note ? ' • ' + escapeHtml(t.note) : ''}</span>
+                                <select aria-label="Kategória módosítása" onchange="quickChangeTransactionCategory('${escapeJsSingle(t.id)}', this.value)" class="max-w-[155px] bg-theme-bg border border-theme-border rounded px-1 py-0.5 text-[10px] text-theme-text">
+                                  ${appState.categories.map(c=>`<option value="${escapeJsSingle(c.id)}" ${c.id===t.categoryId?'selected':''}>${escapeHtml(c.name)}</option>`).join('')}
+                                </select>
                                 ${getPaymentMethodBadgeHtml(t.paymentMethod, t.paymentCardId)}
                             </div>
                         </td>
@@ -6835,10 +7023,32 @@
         // =========================================================================
         // NAPTÁR NÉZET (TRANZAKCIÓK + EMLÉKEZTETŐK EGY HELYEN)
         // =========================================================================
+        function getCalendarMonthNoteKey() { return `${selectedYear}-${String((selectedMonth === 'ALL' ? nowObj.getMonth() : selectedMonth) + 1).padStart(2,'0')}`; }
+        function previewCalendarMonthNote() {
+            const input=document.getElementById('calendar-month-note-input');
+            const list=document.getElementById('calendar-month-note-preview'); if(!input||!list)return;
+            const items=input.value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+            list.innerHTML=items.length?items.map(x=>`<li>${escapeHtml(x)}</li>`).join(''):'<li class="text-theme-muted list-none -ml-5">Még nincs feladat felvéve.</li>';
+        }
+        function saveCalendarMonthNote() {
+            const key=getCalendarMonthNoteKey(); const input=document.getElementById('calendar-month-note-input');
+            if(!input)return; pushUndoSnapshot('Havi terv módosítása');
+            if(!appState.calendarMonthNotes || typeof appState.calendarMonthNotes!=='object')appState.calendarMonthNotes={};
+            const value=input.value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean).join('\n');
+            if(value)appState.calendarMonthNotes[key]=value; else delete appState.calendarMonthNotes[key];
+            saveState(); previewCalendarMonthNote(); const out=document.getElementById('calendar-month-note-saved'); if(out)out.textContent=value?'Elmentve ehhez a hónaphoz.':'A havi terv törölve.';
+            showToast('Havi terv elmentve.','success');
+        }
         function renderCalendarView() {
             const monthIdx = selectedMonth === 'ALL' ? nowObj.getMonth() : selectedMonth;
             const propLabel = selectedPropertyId === 'ALL' ? 'Összes ingatlan' : getPropertyById(selectedPropertyId).name;
             document.getElementById('calendar-heading').textContent = `${propLabel} • ${selectedYear}. ${MONTH_NAMES[monthIdx]} Naptár`;
+            const monthNoteKey=`${selectedYear}-${String(monthIdx+1).padStart(2,'0')}`;
+            const monthNoteInput=document.getElementById('calendar-month-note-input');
+            const monthNoteSaved=document.getElementById('calendar-month-note-saved');
+            if(monthNoteInput)monthNoteInput.value=(appState.calendarMonthNotes||{})[monthNoteKey]||'';
+            if(monthNoteSaved)monthNoteSaved.textContent=(appState.calendarMonthNotes||{})[monthNoteKey]?'Ehhez a hónaphoz már van mentett terved.':'';
+            if(typeof previewCalendarMonthNote==='function')previewCalendarMonthNote();
 
             const firstDay = new Date(selectedYear, monthIdx, 1);
             const startOffset = (firstDay.getDay() + 6) % 7;
@@ -7480,14 +7690,32 @@
             if (!compEl || !heatEl || !cardStatsEl) return;
 
             const canSeeIncome = canUserSeeTotalIncome();
+            const yearTransactions = appState.transactions.filter(t =>
+                t.date && t.date.startsWith(String(selectedYear)) &&
+                (selectedPropertyId === 'ALL' || t.propertyId === selectedPropertyId)
+            );
+            const yearIncome = yearTransactions.filter(t => t.type === 'INCOME' && t.isPaid !== false)
+                .reduce((s,t)=>s+(Number(t.amount)||0),0);
+            const yearExpense = yearTransactions.filter(t => t.type === 'EXPENSE')
+                .reduce((s,t)=>s+(Number(t.amount)||0),0);
+            const yearUnpaid = yearTransactions.filter(t => t.type === 'EXPENSE' && t.isPaid === false)
+                .reduce((s,t)=>s+(Number(t.amount)||0),0);
+            const setStat = (id,value)=>{const el=document.getElementById(id);if(el)el.textContent=value;};
+            setStat('stats-kpi-income',canSeeIncome?formatMoney(yearIncome):'Rejtett');
+            setStat('stats-kpi-expense',formatMoney(yearExpense));
+            setStat('stats-kpi-unpaid',formatMoney(yearUnpaid));
+            const net = yearIncome-yearExpense;
+            setStat('stats-kpi-net',canSeeIncome?formatMoney(net):'Rejtett');
+            const netEl=document.getElementById('stats-kpi-net');
+            if(netEl)netEl.className='text-base font-bold '+(net>=0?'text-emerald-400':'text-rose-400');
             const monthsData = Array.from({ length: 12 }, (_, mIdx) => {
                 const prefix = `${selectedYear}-${String(mIdx + 1).padStart(2, '0')}`;
                 const txs = appState.transactions.filter(t =>
                     t.date && t.date.startsWith(prefix) &&
                     (selectedPropertyId === 'ALL' || t.propertyId === selectedPropertyId)
                 );
-                const inc = txs.filter(t => t.type === 'INCOME' && t.isPaid !== false).reduce((s, t) => s + t.amount, 0);
-                const exp = txs.filter(t => t.type === 'EXPENSE').reduce((s, t) => s + t.amount, 0);
+                const inc = txs.filter(t => t.type === 'INCOME' && t.isPaid !== false).reduce((s, t) => s + (Number(t.amount) || 0), 0);
+                const exp = txs.filter(t => t.type === 'EXPENSE').reduce((s, t) => s + (Number(t.amount) || 0), 0);
                 const sav = getMonthSavingsEntry(prefix).amount;
                 return { mIdx, label: MONTH_SHORT[mIdx], prefix, inc, exp, sav, net: inc - exp };
             });
@@ -7788,6 +8016,9 @@
         }
 
         let lastModuleSnapshot = JSON.stringify(modState);
+        // A publikus állapotreferenciákat csak a változók inicializálása után tesszük ki.
+        window.modState = modState;
+        window.lastModuleSnapshot = lastModuleSnapshot;
         function saveModulesState() {
           try {
             const now = Math.max(Date.now(), (Number(modState.updatedAt) || 0) + 1);
@@ -7850,21 +8081,18 @@
           const target = valid.includes(mod) ? mod : 'household';
           if (!canAccessModule(target)) {
             if (typeof showToast === 'function') showToast('Ehhez a modulhoz nincs jogosultságod.', 'error');
-            return;
+            return false;
           }
-          modState.activeModule = target;
-          saveModulesState();
-          try { localStorage.setItem(ACTIVE_KEY, target); } catch (_) {}
 
-          const labels = {
-            household: 'Háztartás',
-            business: 'Vállalkozás',
-            crypto: 'Kripto',
-            palinka: 'Pálesz'
-          };
+          modState.activeModule = target;
+          window.hkModulesState = modState;
+          try { saveModulesState(); } catch (e) { console.error(e); }
+          try { localStorage.setItem(ACTIVE_KEY, target); } catch (_) {}
+          document.documentElement.setAttribute('data-hk-active-module', target);
+
+          const labels = { household: 'Háztartás', business: 'Vállalkozás', crypto: 'Kripto', palinka: 'Pálesz' };
           const badge = document.getElementById('hk-active-module-badge');
           if (badge) badge.textContent = 'Aktív: ' + labels[target];
-
           document.querySelectorAll('.hk-mod-btn').forEach(btn => {
             const active = btn.dataset.moduleBtn === target;
             btn.classList.toggle('border-theme-accent', active);
@@ -7873,31 +8101,44 @@
             btn.classList.toggle('border-theme-border', !active);
             btn.classList.toggle('bg-theme-card', !active);
             btn.classList.toggle('text-theme-text', !active);
+            btn.setAttribute('aria-pressed', active ? 'true' : 'false');
           });
 
-          // Toggle household main content vs extra module sections
-          const header = document.querySelector('header');
-          const nav = document.getElementById('hk-module-switcher');
-          document.querySelectorAll('body > *').forEach(el => {
-            if (el === header || el === nav || el.tagName === 'SCRIPT') return;
-            if (el.classList && el.classList.contains('hk-module-panel')) {
-              el.classList.toggle('hidden', el.id !== 'hk-module-' + target);
-            } else if (el.id && el.id.includes('login')) {
-              // keep login overlay untouched
-            } else if (target === 'household') {
-              if (el.dataset && el.dataset.hkHiddenForMod === '1') {
-                el.style.display = '';
-                delete el.dataset.hkHiddenForMod;
-              }
-            } else {
-              if (getComputedStyle(el).display !== 'none') {
-                el.dataset.hkHiddenForMod = '1';
-                el.style.display = 'none';
-              }
-            }
+          const householdEls = [
+            document.getElementById('hk-household-shell'),
+            document.getElementById('view-shopping'),
+            document.getElementById('view-notes'),
+            document.querySelector('body > main')
+          ].filter(Boolean);
+          householdEls.forEach(el => el.classList.toggle('hidden', target !== 'household'));
+
+          ['business', 'crypto', 'palinka'].forEach(name => {
+            const el = document.getElementById('hk-module-' + name);
+            if (el) el.classList.toggle('hidden', target !== name);
           });
 
-          renderAllModules();
+          // Biztonsági fallback: ha a fő nézet konténere áthelyeződött, az ID-alapú panelváltás akkor is működjön.
+          document.querySelectorAll('.hk-module-panel').forEach(el => {
+            const name = el.id.replace(/^hk-module-/, '');
+            el.classList.toggle('hidden', name !== target);
+          });
+
+          if (target === 'household') {
+            const tab = (typeof activeMainTab === 'string' && activeMainTab) ? activeMainTab : 'overview';
+            requestAnimationFrame(() => {
+              householdEls.forEach(el => el.classList.remove('hidden'));
+              if (typeof switchMainTab === 'function') switchMainTab(tab);
+              else {
+                ['overview','shopping','notes','bills','calendar','reminders','ocr','stats','audit','settings'].forEach(v => {
+                  const el = document.getElementById('view-' + v);
+                  if (el) el.classList.toggle('hidden', v !== 'overview');
+                });
+              }
+            });
+          } else if (typeof renderAllModules === 'function') {
+            renderAllModules();
+          }
+          return true;
         };
 
         window.addBusinessEntry = function (e) {
@@ -8612,7 +8853,43 @@
           renderCrypto();
         };
 
-window.crDeleteTrade = function (id) {
+window.crApproveOpenOrder = function (id) {
+          const cr = ensureCryptoState();
+          cr.openOrders = Array.isArray(cr.openOrders) ? cr.openOrders : [];
+          cr.trades = Array.isArray(cr.trades) ? cr.trades : [];
+          const index = cr.openOrders.findIndex(o => String(o.id) === String(id));
+          if (index < 0) {
+            alert('A nyitott megbízás már nem található. Frissítsd a Kripto modult.');
+            return;
+          }
+          const order = cr.openOrders[index];
+          const price = Number(order.price) || 0;
+          const qty = Number(order.qty) || 0;
+          if (!(price > 0) || !(qty > 0)) {
+            alert('A megbízás árfolyama vagy mennyisége hiányzik. Szerkeszd a megbízást, majd próbáld újra.');
+            return;
+          }
+          if (!confirm('A megbízás teljesült a tőzsdén? A jóváhagyás áthelyezi a Teljesített Kereskedések naplójába.')) return;
+          cr.trades.push({
+            id: 'cr_filled_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+            side: order.side || 'BUY',
+            type: order.type || 'Limit',
+            pair: order.pair || 'BTC/USDC',
+            price,
+            qty,
+            total: Number(order.total) || price * qty,
+            fee: Number(order.fee) || 0,
+            feeCcy: order.feeCcy || 'USDC',
+            date: order.date || new Date().toISOString().slice(0, 16).replace('T', ' '),
+            note: (order.note ? order.note + ' · ' : '') + 'Nyitott megbízásból teljesítve'
+          });
+          cr.openOrders.splice(index, 1);
+          if (typeof saveModulesState === 'function') saveModulesState();
+          else if (typeof saveState === 'function') saveState();
+          if (typeof renderCrypto === 'function') renderCrypto();
+        };
+
+        window.crDeleteTrade = function (id) {
           const c = ensureCryptoState();
           c.trades = c.trades.filter(x => x.id !== id);
           saveModulesState();
@@ -8829,7 +9106,7 @@ window.crDeleteTrade = function (id) {
         function renderShopping() {
           const sh=modState.shopping||(modState.shopping={lists:[],activeListId:null});
           const nav=document.getElementById('shop-list-nav'); if(!nav)return;
-          const undoBtn=document.getElementById('hk-undo-btn'); if(undoBtn && typeof activeMainTab!=='undefined' && activeMainTab==='shopping'){undoBtn.disabled=shopUndo.length===0;undoBtn.title=shopUndo.length?'Bevásárlólista utolsó műveletének visszavonása':'Nincs visszavonható művelet';}
+          /* A közös visszavonás/újra gomb állapotát az updateUndoButtonUI kezeli. */
           nav.innerHTML=sh.lists.filter(l=>!l.closed).map(l=>`<button onclick="shopSelectList('${l.id}')" class="w-full text-left rounded-xl border px-3 py-3 ${l.id===sh.activeListId?'border-theme-accent bg-theme-accent/10':'border-theme-border bg-theme-bg'}"><div class="font-semibold text-sm">${shopEscape(l.name)}</div><div class="text-[11px] text-theme-muted">${l.items.filter(x=>x.done).length}/${l.items.length} kész</div></button>`).join('') || '<p class="text-xs text-theme-muted p-2">Még nincs lista. Kattints az „Új lista” gombra.</p>';
           const l=shopActive(), title=document.getElementById('shop-active-title'), prog=document.getElementById('shop-progress'), items=document.getElementById('shop-items');
           title.textContent=l?l.name:'Nincs kiválasztott lista';
@@ -8856,41 +9133,42 @@ window.crDeleteTrade = function (id) {
           const box=document.createElement('div'); box.id='cr-binance-import'; box.className='bg-theme-card border border-theme-border rounded-2xl p-4 space-y-3';
           box.innerHTML=`<div><h3 class="font-bold text-theme-text">📥 Binance kereskedések beillesztése</h3><p class="text-xs text-theme-muted">Másold be a Binance megbízási előzmények táblázatát (Markdown vagy kimásolt sorok). A fejléc/elválasztó sorokat automatikusan kihagyja.</p></div><textarea id="cr-binance-paste" rows="5" class="w-full bg-theme-bg border border-theme-border rounded-xl p-3 text-xs font-mono" placeholder="| 2026-12-28 19:41:14 | BTC/USDC | ... | Trailing Stop | Sell | 50800 | 0.01199 | ... |"></textarea><div class="flex gap-2 flex-wrap"><button type="button" id="cr-binance-preview" class="rounded-xl px-4 py-2 border border-theme-border">Felismerés / előnézet</button><button type="button" id="cr-binance-import-btn" class="rounded-xl px-4 py-2 bg-theme-accent text-theme-accentText font-bold" disabled>Feldolgozott kötések importálása</button></div><div id="cr-binance-result" class="text-xs text-theme-muted"></div>`;
           panel.insertBefore(box,panel.children[1]||null);
-          const parseNum=v=>{let t=String(v||'').trim().replace(/\s/g,'');if(!t||t==='-')return NaN; if(t.includes(',')&&t.includes('.')){if(t.lastIndexOf(',')>t.lastIndexOf('.'))t=t.replace(/\./g,'').replace(',','.');else t=t.replace(/,/g,'');}else if(t.includes(','))t=t.replace(',','.');return Number(t);};
+          const parseNum=v=>{let t=String(v||'').trim().replace(/[\s\u00a0]/g,'').replace(/[A-Z]{2,5}$/i,'');if(!t||t==='-')return NaN; if(t.includes(',')&&t.includes('.')){if(/,\d{3}\./.test(t))t=t.replace(/,/g,'');else if(/\.\d{3},/.test(t))t=t.replace(/\./g,'').replace(',','.');else if(t.lastIndexOf(',')>t.lastIndexOf('.'))t=t.replace(/\./g,'').replace(',','.');else t=t.replace(/,/g,'');}else if(/,\d{3}$/.test(t))t=t.replace(/,/g,'');else if(t.includes(','))t=t.replace(',','.');return Number(t);};
           let parsed=[];
           document.getElementById('cr-binance-preview').onclick=()=>{
             parsed=[]; const raw=document.getElementById('cr-binance-paste').value;
-            const lines=raw.split(/\r?\n/);
             const cleanCell=x=>String(x??'').replace(/<[^>]*>/g,'').replace(/\[([^\]]+)\]\([^)]+\)/g,'$1').replace(/&nbsp;/gi,' ').trim();
-            const parseNum=v=>{let t=String(v||'').trim().replace(/[\s\u00a0]/g,'');if(!t||t==='-')return NaN;if(t.includes(',')&&t.includes('.')){if(t.lastIndexOf(',')>t.lastIndexOf('.'))t=t.replace(/\./g,'').replace(',','.');else t=t.replace(/,/g,'');}else if(t.includes(','))t=t.replace(',','.');return Number(t);};
-            for(const line of lines){
+            const parseNum=v=>{
+              let t=String(v??'').trim().replace(/[\s\u00a0]/g,'').replace(/[A-Z]{2,8}$/i,'');
+              if(!t||t==='-')return NaN;
+              if(t.includes(',')&&t.includes('.')){
+                if(t.lastIndexOf(',')>t.lastIndexOf('.'))t=t.replace(/\./g,'').replace(',','.');
+                else t=t.replace(/,/g,'');
+              } else if(/,\d{3}$/.test(t)) t=t.replace(/,/g,'');
+              else if(t.includes(',')) t=t.replace(',','.');
+              return Number(t);
+            };
+            for(const line of raw.split(/\r?\n/)){
               if(!line.includes('|'))continue;
               const cells=line.trim().replace(/^\|/,'').replace(/\|$/,'').split('|').map(cleanCell);
-              const dateMatch=line.match(/\b(20\d{2}-\d{2}-\d{2})[ T]+(\d{2}:\d{2}(?::\d{2})?)/);
-              if(!dateMatch || cells.length<7)continue;
-              if(cells.every(c=>/^:?-{2,}:?$/.test(c)))continue;
-              const pairMatch=line.match(/\b([A-Z0-9]{2,}\/[A-Z0-9]{2,})\b/i);
-              const typeMatch=line.match(/\b(Trailing\s*Stop|Limit|Market)\b/i);
-              const sideMatch=line.match(/\b(Buy|Sell)\b/i);
-              if(!pairMatch||!sideMatch)continue;
-              // Binance export columns: date | pair | icon/link | order type | side | price | quantity
-              let price=NaN,qty=NaN;
-              const sideIdx=cells.findIndex(c=>/^\s*(buy|sell)\s*$/i.test(c));
-              if(sideIdx>=0){price=parseNum(cells[sideIdx+1]);qty=parseNum(cells[sideIdx+2]);}
-              // Fallback: read numeric values after the side token in the raw pipe-separated row.
-              if(!(price>0&&qty>0)){
-                const afterSide=line.slice(line.search(/\b(Buy|Sell)\b/i)+RegExp.lastMatch.length);
-                const nums=afterSide.match(/(?:\d{1,3}(?:[ ,.]\d{3})+|\d+)(?:[.,]\d+)?/g)||[];
-                const vals=nums.map(parseNum).filter(n=>Number.isFinite(n)&&n>0);
-                price=vals[0];qty=vals[1];
-              }
+              const dateMatch=cells[0]?.match(/^(20\d{2}-\d{2}-\d{2})[ T]+(\d{2}:\d{2}(?::\d{2})?)/) || line.match(/\b(20\d{2}-\d{2}-\d{2})[ T]+(\d{2}:\d{2}(?::\d{2})?)/);
+              if(!dateMatch || cells.length<8 || cells.every(c=>/^:?-{2,}:?$/.test(c)))continue;
+              const pairMatch=(cells[1]||'').match(/^([A-Z0-9]{2,}\/[A-Z0-9]{2,})$/i);
+              const type=(cells[3]||'').trim();
+              const side=(cells[4]||'').trim().toUpperCase();
+              if(!pairMatch || !/^(BUY|SELL)$/.test(side))continue;
+              // A Binance markdown sorban: dátum, pár, ikon, típus, oldal,
+              // megjelenített ár, numerikus ár, mennyiség, teljesült mennyiség, díj, összeg.
+              let price=parseNum(cells[6]); if(!(price>0))price=parseNum(cells[5]);
+              let qty=parseNum(cells[7]); if(!(qty>0))qty=parseNum(cells[8]);
+              const totalCell=cells.find(c=>/\b(?:USDC|USDT|BTC|ETH|BNB)\s*$/i.test(c));
+              const quoteTotal=totalCell?parseNum(totalCell):NaN;
               if(!(price>0&&qty>0))continue;
               const date=dateMatch[1]+' '+dateMatch[2].slice(0,5);
-              const type=typeMatch?typeMatch[1].replace(/\s+/g,' '):'Limit';
-              const statusMatch=line.match(/\b(Submitted|New|Open|Working|Partially\s*Filled|Filled|Cancelled|Canceled|Expired)\b/i);
+              const statusMatch=cells.slice(11).join(' ').match(/\b(Submitted|New|Open|Working|Partially\s*Filled|Filled|Cancelled|Canceled|Expired)\b/i);
               const status=statusMatch?statusMatch[1]:'Unknown';
               const isOpen=/^(Submitted|New|Open|Working|Partially\s*Filled)$/i.test(status) || (status==='Unknown' && /trailing/i.test(type));
-              parsed.push({date,pair:pairMatch[1].toUpperCase(),type:/trailing/i.test(type)?'Trailing Stop':/market/i.test(type)?'Market':'Limit',side:sideMatch[1].toUpperCase(),price,qty,total:price*qty,fee:0,feeCcy:'USDC',isOpen,status,note:'Binance import – '+type+(status!=='Unknown'?' • '+status:'')});
+              parsed.push({date,pair:pairMatch[1].toUpperCase(),type:/trailing/i.test(type)?'Trailing Stop':/market/i.test(type)?'Market':'Limit',side,price,qty,total:quoteTotal>0?quoteTotal:price*qty,fee:0,feeCcy:'USDC',isOpen,status,note:'Binance import – '+(type||'Limit')+(status!=='Unknown'?' • '+status:'')});
             }
             document.getElementById('cr-binance-result').textContent=parsed.length?parsed.length+' érvényes ügylet felismerve. Első: '+parsed[0].side+' '+parsed[0].qty+' '+parsed[0].pair+' @ '+parsed[0].price.toLocaleString('en-US'):'Nem találtam érvényes kereskedési sort. Ellenőrizd a beillesztett adatot.';
             document.getElementById('cr-binance-import-btn').disabled=!parsed.length;
@@ -8913,11 +9191,6 @@ window.crDeleteTrade = function (id) {
         }
         document.addEventListener('DOMContentLoaded',installBinanceImporter);
         setTimeout(installBinanceImporter,500);
-        // Főoldal / logó navigáció
-        document.addEventListener('DOMContentLoaded',()=>{
-          const logo=document.querySelector('header h1, header .logo, header [data-logo]');
-          if(logo){logo.style.cursor='pointer';logo.title='Vissza a főoldalra';logo.addEventListener('click',()=>switchTopModule('household'));}
-        });
       })();
     </script>
 
@@ -9522,6 +9795,7 @@ window.crDeleteTrade = function (id) {
                         sales: Array.isArray(parsed.sales) ? parsed.sales : [],
                         barrelLiters: Number(parsed.barrelLiters) > 0 ? Number(parsed.barrelLiters) : 100,
                         bottleLiters: Number(parsed.bottleLiters) > 0 ? Number(parsed.bottleLiters) : 0.5,
+                        cooking: parsed.cooking && typeof parsed.cooking === 'object' ? parsed.cooking : { projects: [] },
                         updatedAt: Number(parsed.updatedAt) || 0
                     };
                 }
@@ -9550,7 +9824,8 @@ window.crDeleteTrade = function (id) {
                 stock: Array.isArray(d.stock) ? d.stock : [],
                 sales: Array.isArray(d.sales) ? d.sales : [],
                 barrelLiters: Number(d.barrelLiters) > 0 ? Number(d.barrelLiters) : 100,
-                bottleLiters: Number(d.bottleLiters) > 0 ? Number(d.bottleLiters) : 0.5
+                bottleLiters: Number(d.bottleLiters) > 0 ? Number(d.bottleLiters) : 0.5,
+                cooking: d.cooking && typeof d.cooking === 'object' ? d.cooking : { projects: [] }
             };
         }
         const loaded = loadPalinkaSalesState();
@@ -11013,7 +11288,10 @@ window.crDeleteTrade = function (id) {
                         if (!hay.includes(search)) return false;
                     }
                     return true;
-                });
+                })
+                // A fejléc- és legördülő rendezés ugyanazt a rendezési beállítást alkalmazza
+                // a végső, ténylegesen kirajzolt listára is.
+                .sort(compareJournalTransactions);
 
             if (typeof sortTransactions === 'function') sortTransactions(filtered);
 
@@ -11079,7 +11357,8 @@ window.crDeleteTrade = function (id) {
 // VISSZALÉPÉS (UNDO) STACK & FELHASZNÁLÓI MODUL-JOGOSULTSÁGOK
 // =========================================================================
 const HK_UNDO_STACK = [];
-const HK_UNDO_MAX = 25;
+window.HK_UNDO_STACK = HK_UNDO_STACK;
+const HK_UNDO_MAX = 40;
 const HK_MODULE_DEFS = [
     { id: 'household', label: '1. Háztartás' },
     { id: 'business',  label: '2. Vállalkozás' },
@@ -11087,60 +11366,123 @@ const HK_MODULE_DEFS = [
     { id: 'palinka',   label: '4. Pálesz' }
 ];
 
+const HK_REDO_STACK = window.HK_REDO_STACK || [];
+window.HK_REDO_STACK = HK_REDO_STACK;
+
 function updateUndoButtonUI() {
-    const btn = document.getElementById('hk-undo-btn');
-    if (!btn) return;
-    btn.disabled = HK_UNDO_STACK.length === 0;
-    btn.title = HK_UNDO_STACK.length > 0
-        ? `Utolsó művelet visszavonása: ${HK_UNDO_STACK[HK_UNDO_STACK.length - 1].label} (${HK_UNDO_STACK.length})`
-        : 'Nincs visszavonható művelet';
+    const undoBtn = document.getElementById('hk-undo-btn');
+    const redoBtn = document.getElementById('hk-redo-btn');
+    if (undoBtn) {
+        undoBtn.disabled = HK_UNDO_STACK.length === 0;
+        undoBtn.title = HK_UNDO_STACK.length
+            ? `Visszavonás: ${HK_UNDO_STACK[HK_UNDO_STACK.length - 1].label} (${HK_UNDO_STACK.length})`
+            : 'Nincs visszavonható művelet';
+    }
+    if (redoBtn) {
+        redoBtn.disabled = HK_REDO_STACK.length === 0;
+        redoBtn.title = HK_REDO_STACK.length
+            ? `Újra: ${HK_REDO_STACK[HK_REDO_STACK.length - 1].label} (${HK_REDO_STACK.length})`
+            : 'Nincs újra végrehajtható művelet';
+    }
+}
+window.updateUndoButtonUI = updateUndoButtonUI;
+
+function makeHistorySnapshot(label = 'Művelet') {
+    return {
+        label,
+        ts: Date.now(),
+        stateJson: JSON.stringify(appState),
+        moduleJson: (typeof modState !== 'undefined') ? JSON.stringify(modState) : null
+    };
 }
 
 function pushUndoSnapshot(label = 'Művelet') {
     try {
-        const snap = {
-            label,
-            ts: Date.now(),
-            stateJson: JSON.stringify(appState)
-        };
-        HK_UNDO_STACK.push(snap);
+        HK_UNDO_STACK.push(makeHistorySnapshot(label));
         if (HK_UNDO_STACK.length > HK_UNDO_MAX) HK_UNDO_STACK.shift();
+        // Új módosítás után a korábbi "újra" ág már nem érvényes.
+        HK_REDO_STACK.length = 0;
         updateUndoButtonUI();
-    } catch (e) {}
+    } catch (e) { console.error('Undo snapshot hiba:', e); }
+}
+
+function restoreHistorySnapshot(snap) {
+    const restored = normalizeImportedState(JSON.parse(snap.stateJson));
+    restored.updatedAt = Date.now();
+    restored.updatedBy = currentUserKey || restored.updatedBy || 'Zoli';
+    appState = restored;
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+    if (snap.moduleJson && typeof modState !== 'undefined') {
+        const restoredModules = JSON.parse(snap.moduleJson);
+        Object.keys(modState).forEach(k => delete modState[k]);
+        Object.assign(modState, restoredModules);
+        if (typeof lastModuleSnapshot !== 'undefined') lastModuleSnapshot = JSON.stringify(modState);
+        if (typeof saveModulesState === 'function') saveModulesState();
+        if (typeof renderAllModules === 'function') renderAllModules();
+    }
+    scheduleFirebasePush();
+    applySkin(appState.skin);
+    populateAllSelects();
+    renderAll();
+    if (isCurrentUserAdmin() && activeMainTab === 'settings') loadAdminSettingsUI();
+    updateUndoButtonUI();
 }
 
 function undoLastAction() {
-    if (HK_UNDO_STACK.length === 0) {
+    if (!HK_UNDO_STACK.length) {
         showToast('Nincs visszavonható művelet.', 'info');
         return;
     }
     const snap = HK_UNDO_STACK.pop();
+    window.__hkUndoRestoring = true;
     try {
-        const restored = normalizeImportedState(JSON.parse(snap.stateJson));
-        restored.updatedAt = Date.now();
-        restored.updatedBy = currentUserKey || restored.updatedBy || 'Zoli';
-        appState = restored;
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
-        scheduleFirebasePush();
-        applySkin(appState.skin);
-        populateAllSelects();
-        renderAll();
-        if (isCurrentUserAdmin() && activeMainTab === 'settings') loadAdminSettingsUI();
-        updateUndoButtonUI();
+        HK_REDO_STACK.push(makeHistorySnapshot(snap.label));
+        restoreHistorySnapshot(snap);
         showToast(`↩️ Visszavonva: ${snap.label}`, 'success');
     } catch (e) {
+        HK_UNDO_STACK.push(snap);
         showToast('Nem sikerült visszavonni a műveletet.', 'error');
+        console.error(e);
+    } finally {
+        window.__hkUndoRestoring = false;
+        updateUndoButtonUI();
     }
 }
 
+function redoLastAction() {
+    if (!HK_REDO_STACK.length) {
+        showToast('Nincs újra végrehajtható művelet.', 'info');
+        return;
+    }
+    const snap = HK_REDO_STACK.pop();
+    window.__hkUndoRestoring = true;
+    try {
+        HK_UNDO_STACK.push(makeHistorySnapshot(snap.label));
+        if (HK_UNDO_STACK.length > HK_UNDO_MAX) HK_UNDO_STACK.shift();
+        restoreHistorySnapshot(snap);
+        showToast(`↪️ Újra végrehajtva: ${snap.label}`, 'success');
+    } catch (e) {
+        HK_REDO_STACK.push(snap);
+        showToast('Nem sikerült újra végrehajtani a műveletet.', 'error');
+        console.error(e);
+    } finally {
+        window.__hkUndoRestoring = false;
+        updateUndoButtonUI();
+    }
+}
+window.undoLastAction = undoLastAction;
+window.undoActiveAction = undoLastAction;
+window.redoLastAction = redoLastAction;
+
 document.addEventListener('keydown', (e) => {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
-        const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
-        if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
-        if (HK_UNDO_STACK.length > 0) {
-            e.preventDefault();
-            undoLastAction();
-        }
+    const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
+    if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.isComposing) return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) redoLastAction(); else undoLastAction();
+    } else if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'y')) {
+        e.preventDefault();
+        redoLastAction();
     }
 });
 
@@ -11353,6 +11695,112 @@ if (_origRenderAll) {
  const oldRender=window.renderShopping;
  window.renderShopping=function(){if(oldRender)oldRender();const area=$('view-shopping');if(!area)return;if(!$('shop-close-btn')){const b=document.createElement('button');b.id='shop-close-btn';b.className='rounded-xl bg-emerald-600 text-white font-bold px-4 py-3 shadow-lg';b.textContent='✓ Bevásárlás lezárása';b.onclick=window.shopCloseList;$('shop-items')?.parentElement?.appendChild(b);}if(!$('shop-archive')){const a=document.createElement('section');a.id='shop-archive';a.className='rounded-2xl border border-theme-border bg-theme-card p-4 space-y-2';a.innerHTML='<h3 class="font-bold text-lg">🗂️ Lezárt bevásárlások</h3><div id="shop-archive-list" class="space-y-2"></div>';area.appendChild(a);}const arch=$('shop-archive-list'),rows=state().shopping.archived||[];if(arch)arch.innerHTML=rows.map(x=>`<div class="flex justify-between gap-3 rounded-xl border border-theme-border p-3"><div><b>${esc(x.name)}</b><div class="text-xs text-theme-muted">${esc(x.date)}</div></div><b class="text-emerald-400">${Math.round(x.amount||0).toLocaleString('hu-HU')} Ft</b></div>`).join('')||'<p class="text-xs text-theme-muted">Még nincs lezárt bevásárlás.</p>';};
  document.addEventListener('DOMContentLoaded',()=>setTimeout(()=>{if(state().notes.length)window.noteCurrentId=state().notes[0].id;renderNotes();if(typeof renderShopping==='function')renderShopping();},900));
+})();
+</script>
+
+
+<script>
+(function(){
+ const $=id=>document.getElementById(id);
+ const money=n=>(Number(n)||0).toLocaleString('hu-HU',{maximumFractionDigits:0})+' Ft';
+ const num=n=>(Number(n)||0).toLocaleString('hu-HU',{maximumFractionDigits:2});
+ function data(){
+   let d=(typeof appState==='object'&&appState&&appState.palinkaSalesData)||{};
+   if(!d.cooking||typeof d.cooking!=='object') d.cooking={projects:[]};
+   if(!Array.isArray(d.cooking.projects)) d.cooking.projects=[];
+   return d;
+ }
+ function persist(){
+   const d=data(); d.updatedAt=Date.now();
+   try{localStorage.setItem('hk_palinka_sales_v1',JSON.stringify(d));}catch(e){}
+   if(typeof appState==='object'&&appState){appState.palinkaSalesData=d;if(typeof saveState==='function')saveState();}
+   $('cook-status').textContent='Mentve · '+new Date().toLocaleTimeString('hu-HU');
+ }
+ function active(){const d=data(),id=$('cook-project-select')?.value;return d.cooking.projects.find(p=>p.id===id)||null;}
+ function dt(v){return v?new Date(v).getTime():0;}
+ function duration(r){const a=dt(r.start),b=dt(r.end)||Date.now();return a?Math.max(0,b-a):0;}
+ function hours(ms){return (ms/3600000).toLocaleString('hu-HU',{maximumFractionDigits:1})+' óra';}
+ function render(){
+   const d=data(),sel=$('cook-project-select');if(!sel)return;
+   const old=sel.value;
+   sel.innerHTML=d.cooking.projects.length?d.cooking.projects.map(p=>`<option value="${p.id}">${p.name}${p.closed?' · lezárva':' · aktív'}</option>`).join(''):'<option value="">Nincs projekt – nyiss egyet fent</option>';
+   if(d.cooking.projects.some(p=>p.id===old))sel.value=old;
+   const p=active(),runs=p?.runs||[],bottles=p?.bottles||[];
+   const mash=runs.filter(r=>r.type==='mash'),spirit=runs.filter(r=>r.type==='spirit');
+   const total=arr=>arr.reduce((s,r)=>s+Number(r.output||0),0);
+   $('cook-sum-mash').textContent=num(mash.reduce((s,r)=>s+Number(r.input||0),0))+' L';
+   $('cook-sum-low').textContent=num(total(mash))+' L';
+   $('cook-sum-spirit').textContent=num(total(spirit))+' L';
+   $('cook-sum-time').textContent=hours(runs.reduce((s,r)=>s+duration(r),0));
+   const allRuns=d.cooking.projects.flatMap(x=>x.runs||[]);
+   $('cook-all-mash').textContent=num(allRuns.filter(r=>r.type==='mash').reduce((s,r)=>s+Number(r.input||0),0))+' L';
+   $('cook-all-low').textContent=num(allRuns.filter(r=>r.type==='mash').reduce((s,r)=>s+Number(r.output||0),0))+' L';
+   $('cook-all-spirit').textContent=num(allRuns.filter(r=>r.type==='spirit').reduce((s,r)=>s+Number(r.output||0),0))+' L';
+   $('cook-all-time').textContent=hours(allRuns.reduce((s,r)=>s+duration(r),0));
+   $('cook-runs-body').innerHTML=runs.length?runs.map(r=>`<tr class="border-b border-theme-border/50"><td class="py-2">${r.type==='mash'?'Cefre → alszesz':'Alszesz → párlat'}<div class="text-theme-muted">${new Date(r.start).toLocaleString('hu-HU')}</div>${r.end?'':'<span class="text-amber-400">Futó</span>'}</td><td>${num(r.input)} L</td><td>${num(r.output)} L</td><td>${num(r.abv)}°</td><td>${hours(duration(r))}</td><td>${money(r.cost)}</td><td><button type="button" onclick="cookDeleteRun('${r.id}')" class="text-rose-400">Törlés</button></td></tr>`).join(''):'<tr><td colspan="7" class="py-3 text-center text-theme-muted">Ehhez a projekthez még nincs főzési menet.</td></tr>';
+   $('cook-bottle-list').innerHTML=bottles.length?bottles.map(b=>`<div class="py-1 border-b border-theme-border/40">${new Date(b.time).toLocaleString('hu-HU')} · ${b.size==='large'?'Nagy':'Kis'} palack · ${Number(b.count)||1} db · ${money(b.totalPrice??b.price)}</div>`).join(''):'Még nincs palackcsere.';
+   const cost=runs.reduce((s,r)=>s+Number(r.cost||0),0),bCost=bottles.reduce((s,b)=>s+Number(b.totalPrice??b.price??0),0),rev=runs.reduce((s,r)=>s+Number(r.revenue||0),0);
+   $('cook-finance').innerHTML=`<b>Költség:</b> ${money(cost)} · <b>Palackok:</b> ${money(bCost)} · <b>Bevétel:</b> ${money(rev)} · <b>Egyenleg:</b> <b class="${rev-cost-bCost>=0?'text-emerald-400':'text-rose-400'}">${money(rev-cost-bCost)}</b> · <b>Hígítóvíz:</b> ${num(runs.reduce((s,r)=>s+Number(r.water||0),0))} L`;
+ }
+ window.cookRender=render;
+ window.cookAddProject=function(e){e.preventDefault();const name=$('cook-project-name').value.trim();if(!name)return;const d=data(),p={id:'cook_'+Date.now(),name,createdAt:$('cook-project-date').value||new Date().toISOString().slice(0,10),note:$('cook-project-note').value.trim(),closed:false,runs:[],bottles:[]};d.cooking.projects.unshift(p);persist();$('cook-project-name').value='';$('cook-project-note').value='';render();$('cook-project-select').value=p.id;render();};
+ window.cookToggleProject=function(){const p=active();if(!p)return;p.closed=!p.closed;p.closedAt=p.closed?Date.now():null;persist();render();};
+ window.cookDeleteProject=function(){const p=active();if(!p)return;if(!confirm('Biztosan törlöd a teljes projektet és minden főzési/palack adatát?'))return;const d=data();d.cooking.projects=d.cooking.projects.filter(x=>x.id!==p.id);persist();render();};
+ window.cookAddRun=function(e){e.preventDefault();const p=active();if(!p)return alert('Előbb nyiss meg vagy válassz projektet.');if(p.closed)return alert('A projekt le van zárva. Nyisd újra a rögzítéshez.');const start=$('cook-run-start').value,end=$('cook-run-end').value,input=Number($('cook-run-input').value),output=Number($('cook-run-output').value),abv=Number($('cook-run-abv').value);if(!start||input<=0||output<0||abv<0||abv>96||(end&&dt(end)<dt(start)))return alert('Ellenőrizd a mennyiségeket, fokot és időpontokat.');p.runs.unshift({id:'run_'+Date.now(),type:$('cook-run-type').value,start,end,input,output,abv,water:Number($('cook-run-water').value)||0,cost:Number($('cook-run-cost').value)||0,revenue:Number($('cook-run-revenue').value)||0,note:$('cook-run-note').value.trim()});persist();render();$('cook-run-input').value='';$('cook-run-output').value='';$('cook-run-abv').value='';$('cook-run-cost').value='0';$('cook-run-revenue').value='0';$('cook-run-note').value='';};
+ window.cookDeleteRun=function(id){const p=active();if(!p)return;if(!confirm('Törlöd ezt a főzési menetet?'))return;p.runs=p.runs.filter(r=>r.id!==id);persist();render();};
+ window.cookAddBottle=function(){const p=active();if(!p)return alert('Előbb válassz projektet.');if(p.closed)return alert('A projekt le van zárva.');const time=$('cook-bottle-time').value||new Date().toISOString().slice(0,16),size=$('cook-bottle-size').value,count=Math.max(1,Math.floor(Number($('cook-bottle-count').value)||1)),unitPrice=Math.max(0,Number($('cook-bottle-price').value)||0);p.bottles=p.bottles||[];p.bottles.unshift({id:'bottle_'+Date.now(),time,size,count,unitPrice,totalPrice:count*unitPrice});persist();render();$('cook-bottle-price').value='';$('cook-bottle-count').value='1';};
+ document.addEventListener('DOMContentLoaded',()=>{const now=new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,16);if($('cook-run-start'))$('cook-run-start').value=now;if($('cook-bottle-time'))$('cook-bottle-time').value=now;render();});
+})();
+</script>
+
+
+<script>
+// Globális, mentésalapú visszavonás: minden mentett adatváltozásról elteszi az előző állapotot.
+(function(){
+  function record(label, stateJson, moduleJson){
+    if(!Array.isArray(window.HK_UNDO_STACK)) return;
+    if(!stateJson) stateJson=localStorage.getItem(STORAGE_KEY)||JSON.stringify(appState||{});
+    if(!moduleJson) moduleJson=localStorage.getItem(MOD_KEY)||JSON.stringify(modState||{});
+    window.HK_UNDO_STACK.push({label,ts:Date.now(),stateJson,moduleJson});
+    if(window.HK_UNDO_STACK.length>40)window.HK_UNDO_STACK.shift();
+    if(typeof window.updateUndoButtonUI==='function')window.updateUndoButtonUI();
+  }
+  // saveState a háztartási adatokat menti; a korábbi localStorage-állapot a visszaállítási pont.
+  if(typeof window.saveState==='function' && !window.saveState.__hkUndoWrapped){
+    const original=window.saveState;
+    const wrapped=function(){
+      try{
+        if(!window.__hkUndoFromModuleSave && !window.__hkUndoRestoring){
+          const previous=localStorage.getItem(STORAGE_KEY);
+          const current=JSON.stringify(appState||{});
+          if(previous && previous!==current)record('Háztartási adat módosítása',previous,localStorage.getItem(MOD_KEY));
+        }
+      }catch(e){}
+      return original.apply(this,arguments);
+    };
+    wrapped.__hkUndoWrapped=true; window.saveState=wrapped;
+  }
+  // A modulok mentésekor még a korábbi modul-állapot elérhető a mentés előtt.
+  if(typeof window.saveModulesState==='function' && !window.saveModulesState.__hkUndoWrapped){
+    const original=window.saveModulesState;
+    const wrapped=function(){
+      let prevState=null,prevModules=null,changed=false;
+      try{
+        prevState=localStorage.getItem(STORAGE_KEY);
+        prevModules=localStorage.getItem(MOD_KEY);
+        changed=!!(lastModuleSnapshot && JSON.stringify(modState||{})!==lastModuleSnapshot);
+      }catch(e){}
+      window.__hkUndoFromModuleSave=true;
+      try{return original.apply(this,arguments);}
+      finally{
+        window.__hkUndoFromModuleSave=false;
+        if(changed && !window.__hkUndoRestoring)record('Moduladat módosítása',prevState,prevModules);
+      }
+    };
+    wrapped.__hkUndoWrapped=true; window.saveModulesState=wrapped;
+  }
+  // Az Undo mindig a közös előzménylistát használja, a bevásárlólista külön stackje nem írhatja felül.
+  window.undoActiveAction=function(){ if(typeof window.undoLastAction==='function')window.undoLastAction(); };
 })();
 </script>
 
